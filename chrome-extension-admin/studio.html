@@ -8,20 +8,19 @@
   </head>
   <body>
     <div class="app">
-      <!-- Cabecera idéntica al estilo oscuro de la captura -->
       <header class="topbar">
         <div>
           <h1>Stickers con sonido · Studio Admin</h1>
-          <p class="subtitle">
-            Todo se procesa en tu navegador · máximo 1 MB por sticker · subida directa a tu web
+          <p id="auth-subtitle" class="subtitle">
+            Conectando con tu cuenta Google de administrador...
           </p>
         </div>
         <div class="topbar-actions">
-          <button id="toggle-cfg-btn" class="pill-btn" type="button">⚙ Config Web / Clave</button>
+          <button id="sync-auth-btn" class="pill-btn" type="button">↻ Sincronizar Google</button>
+          <button id="toggle-cfg-btn" class="pill-btn" type="button">⚙ Web</button>
         </div>
       </header>
 
-      <!-- Configuración colapsable de conexión Admin -->
       <section id="cfg-panel" class="card cfg-panel hidden">
         <div class="grid-2">
           <label class="field">
@@ -29,8 +28,8 @@
             <input id="site-url" type="url" placeholder="https://viral-audio-stickers.vercel.app" />
           </label>
           <label class="field">
-            <span>Contraseña Admin (ADMIN_PASSWORD)</span>
-            <input id="admin-password" type="password" placeholder="Tu clave secreta de administrador" />
+            <span>Contraseña respaldo (opcional si ya entraste con Google)</span>
+            <input id="admin-password" type="password" placeholder="ADMIN_PASSWORD (opcional)" />
           </label>
         </div>
       </section>
@@ -40,207 +39,287 @@
         <button class="tab active" data-tab="video" type="button">Video</button>
         <button class="tab" data-tab="image-audio" type="button">Imagen + audio</button>
         <button class="tab" data-tab="anim-audio" type="button">Video o GIF + audio</button>
+        <button class="tab" data-tab="manage" type="button">Mis Stickers y Packs</button>
       </nav>
       <p id="tab-desc" class="tab-desc">
         Un video con su propio sonido: se recorta el tramo y la imagen y el audio van juntos.
       </p>
 
-      <!-- PASO 1: Fuente -->
-      <section class="card">
-        <div class="step-head">
-          <span class="step-num">1</span>
-          <h2 id="step1-title">Video</h2>
-        </div>
+      <!-- VISTA CREADOR (Video / Imagen+audio / Video o GIF+audio) -->
+      <div id="creator-view" class="view-stack">
+        <!-- PASO 1: Fuente -->
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">1</span>
+            <h2 id="step1-title">Video</h2>
+          </div>
 
-        <div id="source-video-row" class="source-row">
-          <label class="upload-pill">
-            <span id="primary-btn-label">Elegir video...</span>
-            <input id="primary-file" type="file" accept="video/*" hidden />
+          <div id="source-video-row" class="source-row">
+            <label class="upload-pill">
+              <span id="primary-btn-label">Elegir video...</span>
+              <input id="primary-file" type="file" accept="video/*" hidden />
+            </label>
+            <span id="primary-file-name" class="muted">Cualquier video con sonido.</span>
+          </div>
+
+          <div id="source-audio-row" class="source-row hidden">
+            <label class="upload-pill secondary">
+              <span>Elegir audio...</span>
+              <input id="audio-file" type="file" accept="audio/*,video/*" hidden />
+            </label>
+            <span id="audio-file-name" class="muted">MP3, M4A, OGG, WAV o el audio de un video.</span>
+          </div>
+        </section>
+
+        <!-- PASO 2: Tramo -->
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">2</span>
+            <h2>Tramo</h2>
+          </div>
+
+          <div id="stage" class="stage">
+            <video id="preview-video" class="stage-media hidden" playsinline></video>
+            <img id="preview-img" class="stage-media hidden" alt="Vista previa imagen" />
+            <div id="stage-empty" class="stage-empty">Elige un archivo en el paso 1 para previsualizar</div>
+
+            <!-- Recuadro interactivo de recorte (1:1 / Libre) -->
+            <div id="crop-overlay" class="crop-overlay hidden">
+              <div id="crop-box" class="crop-box">
+                <span class="crop-grid"></span>
+                <span id="crop-resize" class="crop-resize" title="Arrastra para ajustar tamaño"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="seg-row">
+            <span class="seg-label">Recorte</span>
+            <div class="seg-group" id="crop-group">
+              <button type="button" class="seg-btn active" data-crop="none">Sin recorte</button>
+              <button type="button" class="seg-btn" data-crop="free">Libre</button>
+              <button type="button" class="seg-btn" data-crop="1:1">1:1</button>
+            </div>
+            <span id="crop-info-label" class="muted hidden">Arrastra el recuadro verde o su esquina para encuadrar</span>
+          </div>
+
+          <!-- Barra de línea de tiempo con asas verdes arrastrables -->
+          <div class="timeline-wrap">
+            <div id="timeline-track" class="timeline-track">
+              <div id="timeline-range" class="timeline-range"></div>
+              <div id="timeline-cursor" class="timeline-cursor"></div>
+              <div id="handle-start" class="timeline-handle start" title="Inicio del tramo">||</div>
+              <div id="handle-end" class="timeline-handle end" title="Fin del tramo">||</div>
+            </div>
+            <div class="timeline-times">
+              <span>0 s</span>
+              <span id="total-dur-label">0.00 s</span>
+            </div>
+          </div>
+
+          <div class="play-row">
+            <div class="play-btns">
+              <button id="play-trim-btn" class="ctrl-btn" type="button">▶ Tramo</button>
+              <button id="play-cursor-btn" class="ctrl-btn" type="button">▶ Desde el cursor</button>
+              <button id="play-end-btn" class="ctrl-btn" type="button">▶ Final del tramo</button>
+            </div>
+            <span id="cursor-label" class="muted">cursor 0.00 s</span>
+          </div>
+
+          <div class="nudge-grid">
+            <div class="nudge-row">
+              <span class="nudge-label">Inicio</span>
+              <button id="start-minus" class="round-btn" type="button">−</button>
+              <input id="start-input" class="num-input" type="number" min="0" step="0.05" value="0.00" />
+              <button id="start-plus" class="round-btn" type="button">+</button>
+              <button id="start-to-cursor" class="ctrl-btn" type="button">↓ cursor</button>
+            </div>
+            <div class="nudge-row">
+              <span class="nudge-label">Fin</span>
+              <button id="end-minus" class="round-btn" type="button">−</button>
+              <input id="end-input" class="num-input" type="number" min="0" step="0.05" value="0.00" />
+              <button id="end-plus" class="round-btn" type="button">+</button>
+              <button id="end-to-cursor" class="ctrl-btn" type="button">↓ cursor</button>
+              <span id="trim-dur-label" class="muted">duración 0.00 s</span>
+            </div>
+          </div>
+
+          <p class="hint">
+            Arrastra las asas verdes: el visor muestra el cuadro donde quedan. Haz clic o arrastra en la barra para mover el cursor.
+          </p>
+        </section>
+
+        <!-- PASO 3: Formato -->
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">3</span>
+            <h2>Formato</h2>
+          </div>
+
+          <div class="seg-row">
+            <span class="seg-label">Encuadre</span>
+            <div class="seg-group" id="fit-group">
+              <button type="button" class="seg-btn active" data-fit="fit">Ajustar (bordes transparentes)</button>
+              <button type="button" class="seg-btn" data-fit="crop">Recortar (llenar el cuadro)</button>
+            </div>
+          </div>
+
+          <label class="check-row">
+            <input id="stereo-check" type="checkbox" />
+            <span>Mantener el audio en estéreo</span>
           </label>
-          <span id="primary-file-name" class="muted">Cualquier video con sonido.</span>
-        </div>
 
-        <div id="source-audio-row" class="source-row hidden">
-          <label class="upload-pill secondary">
-            <span>Elegir audio...</span>
-            <input id="audio-file" type="file" accept="audio/*,video/*" hidden />
-          </label>
-          <span id="audio-file-name" class="muted">MP3, M4A, OGG, WAV o el audio de un video.</span>
-        </div>
-      </section>
-
-      <!-- PASO 2: Tramo -->
-      <section class="card">
-        <div class="step-head">
-          <span class="step-num">2</span>
-          <h2>Tramo</h2>
-        </div>
-
-        <div class="stage">
-          <video id="preview-video" class="stage-media hidden" playsinline></video>
-          <img id="preview-img" class="stage-media hidden" alt="Vista previa imagen" />
-          <div id="stage-empty" class="stage-empty">Elige un archivo en el paso 1 para previsualizar</div>
-        </div>
-
-        <div class="seg-row">
-          <span class="seg-label">Recorte</span>
-          <div class="seg-group" id="crop-group">
-            <button type="button" class="seg-btn active" data-crop="none">Sin recorte</button>
-            <button type="button" class="seg-btn" data-crop="1:1">1:1</button>
+          <div class="calc-row">
+            <button id="calc-btn" class="action-pill" type="button">Calcular opciones</button>
+            <span class="muted">Lee el tramo una vez y estima el peso de cada combinación.</span>
           </div>
-        </div>
 
-        <!-- Barra de línea de tiempo con asas verdes arrastrables -->
-        <div class="timeline-wrap">
-          <div id="timeline-track" class="timeline-track">
-            <div id="timeline-range" class="timeline-range"></div>
-            <div id="timeline-cursor" class="timeline-cursor"></div>
-            <div id="handle-start" class="timeline-handle start" title="Inicio del tramo">||</div>
-            <div id="handle-end" class="timeline-handle end" title="Fin del tramo">||</div>
+          <div id="matrix-wrap" class="matrix-wrap hidden"></div>
+
+          <div class="legend">
+            <span><i class="dot green"></i> cabe</span>
+            <span><i class="dot yellow"></i> cabe bajando calidad</span>
+            <span><i class="dot xmark">✕</i> supera 1 MB (WhatsApp lo rechaza)</span>
+            <span>★ recomendada · valores en KB</span>
           </div>
-          <div class="timeline-times">
-            <span>0 s</span>
-            <span id="total-dur-label">0.00 s</span>
+        </section>
+
+        <!-- PASO 4: Crear, Categoría, Guardar y Publicar -->
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">4</span>
+            <h2>Crear, guardar y publicar en la web</h2>
           </div>
-        </div>
 
-        <div class="play-row">
-          <div class="play-btns">
-            <button id="play-trim-btn" class="ctrl-btn" type="button">▶ Tramo</button>
-            <button id="play-cursor-btn" class="ctrl-btn" type="button">▶ Desde el cursor</button>
-            <button id="play-end-btn" class="ctrl-btn" type="button">▶ Final del tramo</button>
+          <div class="grid-3">
+            <label class="field">
+              <span>Título del sticker</span>
+              <input id="title-input" type="text" placeholder="Ej: Meme viral con audio" />
+            </label>
+            <div class="field">
+              <span>Categoría en la web</span>
+              <select id="category-select"></select>
+            </div>
+            <div class="field">
+              <span>+ Crear categoría nueva</span>
+              <div class="inline-add">
+                <input id="new-category-input" type="text" placeholder="Ej: Reggaeton" />
+                <button id="add-category-btn" class="ctrl-btn" type="button">Agregar</button>
+              </div>
+            </div>
           </div>
-          <span id="cursor-label" class="muted">cursor 0.00 s</span>
-        </div>
 
-        <div class="nudge-grid">
-          <div class="nudge-row">
-            <span class="nudge-label">Inicio</span>
-            <button id="start-minus" class="round-btn" type="button">−</button>
-            <input id="start-input" class="num-input" type="number" min="0" step="0.05" value="0.00" />
-            <button id="start-plus" class="round-btn" type="button">+</button>
-            <button id="start-to-cursor" class="ctrl-btn" type="button">↓ cursor</button>
+          <div class="grid-3">
+            <label class="field">
+              <span>Etiquetas (coma)</span>
+              <input id="tags-input" type="text" placeholder="viral, meme, risa" />
+            </label>
+            <label class="field">
+              <span>Modalidad</span>
+              <select id="tier-select">
+                <option value="free">Gratis (Free)</option>
+                <option value="vip">De paga (VIP)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Precio USD (solo VIP)</span>
+              <input id="price-usd" type="number" min="0" step="0.01" value="1.99" disabled />
+            </label>
           </div>
-          <div class="nudge-row">
-            <span class="nudge-label">Fin</span>
-            <button id="end-minus" class="round-btn" type="button">−</button>
-            <input id="end-input" class="num-input" type="number" min="0" step="0.05" value="0.00" />
-            <button id="end-plus" class="round-btn" type="button">+</button>
-            <button id="end-to-cursor" class="ctrl-btn" type="button">↓ cursor</button>
-            <span id="trim-dur-label" class="muted">duración 0.00 s</span>
-          </div>
-        </div>
 
-        <p class="hint">
-          Arrastra las asas verdes: el visor muestra el cuadro donde quedan. Haz clic o arrastra en la barra para mover el cursor.
-        </p>
-      </section>
-
-      <!-- PASO 3: Formato -->
-      <section class="card">
-        <div class="step-head">
-          <span class="step-num">3</span>
-          <h2>Formato</h2>
-        </div>
-
-        <div class="seg-row">
-          <span class="seg-label">Encuadre</span>
-          <div class="seg-group" id="fit-group">
-            <button type="button" class="seg-btn active" data-fit="fit">Ajustar (bordes transparentes)</button>
-            <button type="button" class="seg-btn" data-fit="crop">Recortar (llenar el cuadro)</button>
-          </div>
-        </div>
-
-        <label class="check-row">
-          <input id="stereo-check" type="checkbox" />
-          <span>Mantener el audio en estéreo</span>
-        </label>
-
-        <div class="calc-row">
-          <button id="calc-btn" class="action-pill" type="button">Calcular opciones</button>
-          <span class="muted">Lee el tramo una vez y estima el peso de cada combinación.</span>
-        </div>
-
-        <div id="matrix-wrap" class="matrix-wrap hidden"></div>
-
-        <div class="legend">
-          <span><i class="dot green"></i> cabe</span>
-          <span><i class="dot yellow"></i> cabe bajando calidad</span>
-          <span><i class="dot xmark">✕</i> supera 1 MB (WhatsApp lo rechaza)</span>
-          <span>★ recomendada · valores en KB</span>
-        </div>
-      </section>
-
-      <!-- PASO 4: Crear, Guardar y Publicar en la Página Web -->
-      <section class="card">
-        <div class="step-head">
-          <span class="step-num">4</span>
-          <h2>Crear, guardar y publicar en la web</h2>
-        </div>
-
-        <div class="grid-3">
           <label class="field">
-            <span>Título del sticker</span>
-            <input id="title-input" type="text" placeholder="Ej: Meme viral con audio" />
-          </label>
-          <label class="field">
-            <span>Categoría en la web</span>
-            <select id="category-select">
-              <option value="viral">Virales</option>
-              <option value="memes">Memes</option>
-              <option value="risas">Risas</option>
-              <option value="anime">Anime</option>
-              <option value="gaming">Gaming</option>
-              <option value="futbol">Fútbol</option>
-              <option value="musica">Música</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Etiquetas (coma)</span>
-            <input id="tags-input" type="text" placeholder="viral, meme, risa" />
-          </label>
-        </div>
-
-        <div class="grid-3">
-          <label class="field">
-            <span>Modalidad</span>
-            <select id="tier-select">
-              <option value="free">Gratis (Free)</option>
-              <option value="vip">De paga (VIP)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Precio USD (solo VIP)</span>
-            <input id="price-usd" type="number" min="0" step="0.01" value="1.99" disabled />
-          </label>
-          <label class="field">
-            <span>Enlace de pago (solo VIP)</span>
+            <span>Enlace de pago (solo si es VIP individual, ej. PayPal/Stripe)</span>
             <input id="checkout-url" type="url" placeholder="https://paypal.me/..." disabled />
           </label>
-        </div>
 
-        <div class="calc-row">
-          <button id="create-btn" class="upload-pill" type="button">Crear sticker</button>
-          <span id="selected-combo-label" class="muted">Combinación: 512 px · 15 fps (automática si no calculas)</span>
-        </div>
-
-        <div id="status-bar" class="status hidden"></div>
-
-        <div id="output-box" class="output-box hidden">
-          <div class="output-preview">
-            <img id="out-webp-img" alt="Sticker generado" />
-            <audio id="out-ogg-audio" controls></audio>
+          <div class="calc-row">
+            <button id="create-btn" class="upload-pill" type="button">Crear sticker</button>
+            <span id="selected-combo-label" class="muted">Combinación: 512 px · 15 fps (automática si no calculas)</span>
           </div>
-          <div class="output-actions">
-            <p id="out-stats" class="muted"></p>
-            <div class="play-btns">
-              <button id="save-pc-btn" class="ctrl-btn" type="button">Guardar en mi PC (.webp + .ogg)</button>
-              <button id="publish-btn" class="upload-pill" type="button">Subir y Publicar en la Web</button>
+
+          <div id="status-bar" class="status hidden"></div>
+
+          <div id="output-box" class="output-box hidden">
+            <div class="output-preview">
+              <img id="out-webp-img" alt="Sticker generado" />
+              <audio id="out-ogg-audio" controls></audio>
             </div>
-            <div id="published-banner" class="published-banner hidden"></div>
+            <div class="output-actions">
+              <p id="out-stats" class="muted"></p>
+              <div class="play-btns">
+                <button id="save-pc-btn" class="ctrl-btn" type="button">Guardar en mi PC (.webp + .ogg)</button>
+                <button id="publish-btn" class="upload-pill" type="button">Subir y Publicar en la Web</button>
+              </div>
+              <div id="published-banner" class="published-banner hidden"></div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
+
+      <!-- VISTA GESTIÓN (Eliminar videos subidos + Armar Packs VIP) -->
+      <div id="manage-view" class="view-stack hidden">
+        <div id="manage-status" class="status hidden"></div>
+
+        <!-- Armar Pack VIP / Gratis -->
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">+</span>
+            <h2>Armar Pack VIP o Gratis</h2>
+          </div>
+
+          <div class="grid-3">
+            <label class="field">
+              <span>Nombre del Pack</span>
+              <input id="pack-name-input" type="text" placeholder="Ej: Pack Memes VIP Vol. 1" />
+            </label>
+            <label class="field">
+              <span>Modalidad del Pack</span>
+              <select id="pack-tier-select">
+                <option value="vip">Pack VIP (De paga)</option>
+                <option value="free">Pack Gratis</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Precio USD del Pack</span>
+              <input id="pack-price-usd" type="number" min="0" step="0.01" value="3.99" />
+            </label>
+          </div>
+
+          <label class="field">
+            <span>Descripción corta del pack</span>
+            <input id="pack-desc-input" type="text" placeholder="Los 10 audios más virales de la semana" />
+          </label>
+
+          <div class="field">
+            <span>Selecciona los stickers que entran en este pack:</span>
+            <div id="pack-sticker-picker" class="picker-grid"></div>
+          </div>
+
+          <div class="calc-row">
+            <button id="create-pack-btn" class="upload-pill" type="button">Crear Pack en la Web</button>
+          </div>
+        </section>
+
+        <!-- Packs existentes -->
+        <section class="card">
+          <div class="play-row">
+            <div class="step-head">
+              <span class="step-num">P</span>
+              <h2>Packs creados</h2>
+            </div>
+            <button id="refresh-manage-btn" class="ctrl-btn" type="button">↻ Actualizar</button>
+          </div>
+          <div id="packs-list" class="manage-list"></div>
+        </section>
+
+        <!-- Stickers subidos (eliminar o cambiar rápido) -->
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">S</span>
+            <h2>Stickers subidos en tu web (puedes eliminarlos aquí)</h2>
+          </div>
+          <div id="admin-stickers-list" class="manage-list"></div>
+        </section>
+      </div>
     </div>
 
     <audio id="helper-audio" class="hidden"></audio>

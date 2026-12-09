@@ -99,25 +99,45 @@ async function sendStickerToWhatsApp(sticker, mode, buttonEl) {
   buttonEl.disabled = true;
   showStatus("Subiendo sticker con audio a WhatsApp Web...");
 
-  chrome.tabs.sendMessage(
-    tab.id,
-    { action: "SEND_AUDIO_STICKER", sticker, mode },
-    (resp) => {
-      buttonEl.disabled = false;
-      if (chrome.runtime.lastError) {
-        showStatus("Recarga WhatsApp Web (F5) e intenta de nuevo.", true);
-        return;
-      }
-      if (!resp || !resp.ok) {
-        showStatus((resp && resp.error) || "Error enviando el sticker.", true);
-        return;
-      }
-      showStatus(
-        mode === "forward"
-          ? "¡Listo! Selecciona el contacto en la ventana de Reenviar."
-          : "¡Sticker con audio enviado al chat abierto!"
-      );
+  const dispatchMessage = () =>
+    new Promise((resolve) => {
+      chrome.tabs.sendMessage(tab.id, { action: "SEND_AUDIO_STICKER", sticker, mode }, (resp) => {
+        if (chrome.runtime.lastError) {
+          resolve({ needsInject: true, error: chrome.runtime.lastError.message });
+        } else {
+          resolve(resp || { ok: false, error: "Sin respuesta de WhatsApp Web." });
+        }
+      });
+    });
+
+  let resp = await dispatchMessage();
+  if (resp.needsInject) {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["wa-sender.js"],
+        world: "MAIN",
+      });
+      await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        files: ["wa-bridge.js"],
+        world: "ISOLATED",
+      });
+      resp = await dispatchMessage();
+    } catch (err) {
+      resp = { ok: false, error: "No se pudo conectar con WhatsApp Web: " + (err.message || err) };
     }
+  }
+
+  buttonEl.disabled = false;
+  if (!resp || !resp.ok) {
+    showStatus((resp && resp.error) || "Error enviando el sticker.", true);
+    return;
+  }
+  showStatus(
+    mode === "forward"
+      ? "¡Listo! Selecciona el contacto en la ventana de Reenviar."
+      : "¡Sticker con audio enviado al chat abierto!"
   );
 }
 

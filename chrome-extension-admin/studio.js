@@ -4,9 +4,20 @@ const SAFE_WEBP_BYTES = 920_000;
 const SAMPLE_RATE = 48000;
 const SIDES = [512, 384, 320, 256, 192];
 const FPS_LIST = [25, 20, 15, 12, 10];
+const DEFAULT_CATEGORIES = [
+  { id: "viral", label: "Virales" },
+  { id: "memes", label: "Memes" },
+  { id: "risas", label: "Risas" },
+  { id: "anime", label: "Anime" },
+  { id: "gaming", label: "Gaming" },
+  { id: "futbol", label: "Fútbol" },
+  { id: "musica", label: "Música" },
+];
 const te = new TextEncoder();
 
 // --- Elementos UI ---
+const authSubtitleEl = document.getElementById("auth-subtitle");
+const syncAuthBtn = document.getElementById("sync-auth-btn");
 const toggleCfgBtn = document.getElementById("toggle-cfg-btn");
 const cfgPanel = document.getElementById("cfg-panel");
 const siteUrlEl = document.getElementById("site-url");
@@ -14,6 +25,9 @@ const adminPwdEl = document.getElementById("admin-password");
 
 const tabs = document.querySelectorAll(".tab");
 const tabDescEl = document.getElementById("tab-desc");
+const creatorView = document.getElementById("creator-view");
+const manageView = document.getElementById("manage-view");
+
 const step1TitleEl = document.getElementById("step1-title");
 const primaryBtnLabelEl = document.getElementById("primary-btn-label");
 const primaryFileEl = document.getElementById("primary-file");
@@ -22,10 +36,16 @@ const sourceAudioRow = document.getElementById("source-audio-row");
 const audioFileEl = document.getElementById("audio-file");
 const audioFileNameEl = document.getElementById("audio-file-name");
 
+const stageEl = document.getElementById("stage");
 const previewVideoEl = document.getElementById("preview-video");
 const previewImgEl = document.getElementById("preview-img");
 const stageEmptyEl = document.getElementById("stage-empty");
 const helperAudioEl = document.getElementById("helper-audio");
+
+const cropOverlayEl = document.getElementById("crop-overlay");
+const cropBoxEl = document.getElementById("crop-box");
+const cropResizeEl = document.getElementById("crop-resize");
+const cropInfoLabel = document.getElementById("crop-info-label");
 
 const cropBtns = document.querySelectorAll("#crop-group .seg-btn");
 const fitBtns = document.querySelectorAll("#fit-group .seg-btn");
@@ -59,6 +79,8 @@ const selectedComboLabel = document.getElementById("selected-combo-label");
 
 const titleInputEl = document.getElementById("title-input");
 const categorySelectEl = document.getElementById("category-select");
+const newCategoryInputEl = document.getElementById("new-category-input");
+const addCategoryBtn = document.getElementById("add-category-btn");
 const tagsInputEl = document.getElementById("tags-input");
 const tierSelectEl = document.getElementById("tier-select");
 const priceUsdEl = document.getElementById("price-usd");
@@ -73,9 +95,24 @@ const savePcBtn = document.getElementById("save-pc-btn");
 const publishBtn = document.getElementById("publish-btn");
 const publishedBanner = document.getElementById("published-banner");
 
+// --- Elementos Vista Gestión (Stickers + Packs) ---
+const manageStatusEl = document.getElementById("manage-status");
+const packNameInputEl = document.getElementById("pack-name-input");
+const packTierSelectEl = document.getElementById("pack-tier-select");
+const packPriceUsdEl = document.getElementById("pack-price-usd");
+const packDescInputEl = document.getElementById("pack-desc-input");
+const packStickerPickerEl = document.getElementById("pack-sticker-picker");
+const createPackBtn = document.getElementById("create-pack-btn");
+const refreshManageBtn = document.getElementById("refresh-manage-btn");
+const packsListEl = document.getElementById("packs-list");
+const adminStickersListEl = document.getElementById("admin-stickers-list");
+
 // --- Estado ---
-let activeTab = "video"; // "video" | "image-audio" | "anim-audio"
-let cropMode = "none";   // "none" | "1:1"
+let activeTab = "video"; // "video" | "image-audio" | "anim-audio" | "manage"
+let cropMode = "none";   // "none" | "free" | "1:1"
+let cropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+let mediaNatW = 512;
+let mediaNatH = 512;
 let fitMode = "fit";     // "fit" | "crop"
 let primaryFile = null;
 let audioFile = null;
@@ -88,12 +125,62 @@ let selectedSide = 512;
 let selectedFps = 15;
 let playStopTimer = null;
 let generatedBundle = null;
+let googleToken = "";
+let googleEmail = "";
+let customCategories = [];
+let cachedAdminStickers = [];
 
-// --- Config persistente ---
-chrome.storage.local.get(["as_admin_cfg"], (res) => {
+// --- Categorías dinámicas ---
+function renderCategories(extraNames = [], selectValue = null) {
+  const prev = selectValue || categorySelectEl.value || "viral";
+  const map = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c.label]));
+  for (const name of [...customCategories, ...extraNames]) {
+    const id = String(name || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-|-$/g, "");
+    if (id && !map.has(id)) {
+      const label = String(name).trim();
+      map.set(id, label.charAt(0).toUpperCase() + label.slice(1));
+    }
+  }
+  categorySelectEl.innerHTML = "";
+  for (const [id, label] of map.entries()) {
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = label;
+    categorySelectEl.appendChild(opt);
+  }
+  if (map.has(prev)) categorySelectEl.value = prev;
+}
+
+chrome.storage.local.get(["as_admin_cfg", "as_custom_categories"], (res) => {
   const cfg = res.as_admin_cfg || {};
   siteUrlEl.value = cfg.siteUrl || DEFAULT_SITE;
   adminPwdEl.value = cfg.adminPassword || "";
+  customCategories = Array.isArray(res.as_custom_categories) ? res.as_custom_categories : [];
+  renderCategories();
+  syncAdminSession(false);
+});
+
+addCategoryBtn.addEventListener("click", () => {
+  const raw = (newCategoryInputEl.value || "").trim();
+  if (!raw) return;
+  if (!customCategories.includes(raw)) {
+    customCategories.push(raw);
+    chrome.storage.local.set({ as_custom_categories: customCategories });
+  }
+  const slug = raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-|-$/g, "");
+  renderCategories([raw], slug);
+  newCategoryInputEl.value = "";
+  setStatus(`Categoría "${raw}" agregada y seleccionada.`);
 });
 
 function saveCfg() {
@@ -109,16 +196,113 @@ siteUrlEl.addEventListener("change", saveCfg);
 adminPwdEl.addEventListener("change", saveCfg);
 toggleCfgBtn.addEventListener("click", () => cfgPanel.classList.toggle("hidden"));
 
+// --- Auto-sincronización de sesión Google Admin (sin pedir contraseña) ---
+async function tryReadGoogleSessionFromTabs() {
+  try {
+    const tabs = await chrome.tabs.query({
+      url: ["https://*.vercel.app/*", "http://localhost:3000/*"],
+    });
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      try {
+        const res = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (!k || !/^sb-.*-auth-token$/i.test(k)) continue;
+              try {
+                const parsed = JSON.parse(localStorage.getItem(k) || "null");
+                const session = parsed?.currentSession || parsed?.session || parsed;
+                if (session?.access_token) {
+                  return {
+                    token: session.access_token,
+                    email: session.user?.email || "",
+                    origin: window.location.origin,
+                  };
+                }
+              } catch {
+                // ignore
+              }
+            }
+            return null;
+          },
+        });
+        const hit = res && res[0] && res[0].result;
+        if (hit && hit.token) return hit;
+      } catch {
+        // ignore tab error
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+async function syncAdminSession(showAlert = true) {
+  const hit = await tryReadGoogleSessionFromTabs();
+  if (hit && hit.token) {
+    googleToken = hit.token;
+    googleEmail = hit.email || "";
+    if (hit.origin && (!siteUrlEl.value || siteUrlEl.value === DEFAULT_SITE)) {
+      siteUrlEl.value = hit.origin;
+      saveCfg();
+    }
+    authSubtitleEl.textContent = `Conectado sin contraseña como ${googleEmail || "Admin Google"} · máximo 1 MB por sticker`;
+    if (showAlert) setStatus(`Sesión sincronizada con Google (${googleEmail}).`);
+    return true;
+  }
+  authSubtitleEl.textContent = adminPwdEl.value
+    ? "Usando clave Admin guardada · máximo 1 MB por sticker"
+    : "Abre tu web en Vercel con tu cuenta Google (animationgyg@gmail.com) y pulsa ↻ Sincronizar Google";
+  if (showAlert) {
+    setStatus("No se detectó pestaña abierta con sesión de Google. Abre tu web e inicia sesión.", true);
+  }
+  return false;
+}
+
+syncAuthBtn.addEventListener("click", () => syncAdminSession(true));
+
+async function adminFetch(path, options = {}) {
+  const base = (siteUrlEl.value || DEFAULT_SITE).trim().replace(/\/+$/, "");
+  const buildHeaders = () => {
+    const h = new Headers(options.headers || {});
+    if (googleToken) h.set("Authorization", `Bearer ${googleToken}`);
+    if (adminPwdEl.value) h.set("x-admin-password", adminPwdEl.value);
+    return h;
+  };
+
+  let res = await fetch(`${base}${path}`, { ...options, headers: buildHeaders() });
+  if (res.status === 401) {
+    const ok = await syncAdminSession(false);
+    if (ok) {
+      res = await fetch(`${base}${path}`, { ...options, headers: buildHeaders() });
+    }
+  }
+  return res;
+}
+
 tierSelectEl.addEventListener("change", () => {
   const vip = tierSelectEl.value === "vip";
   priceUsdEl.disabled = !vip;
   checkoutUrlEl.disabled = !vip;
 });
 
+packTierSelectEl.addEventListener("change", () => {
+  packPriceUsdEl.disabled = packTierSelectEl.value !== "vip";
+});
+
 function setStatus(msg, isError = false) {
   statusBar.textContent = msg;
   statusBar.classList.remove("hidden", "error");
   if (isError) statusBar.classList.add("error");
+}
+
+function setManageStatus(msg, isError = false) {
+  manageStatusEl.textContent = msg;
+  manageStatusEl.classList.remove("hidden", "error");
+  if (isError) manageStatusEl.classList.add("error");
 }
 
 // --- Pestañas ---
@@ -147,6 +331,9 @@ const TAB_INFO = {
     hint: "Video MP4/WebM, GIF o WebP animado.",
     needAudioRow: true,
   },
+  manage: {
+    desc: "Administra tus stickers subidos (elimina los que no quieras) y arma Packs VIP o Gratis.",
+  },
 };
 
 tabs.forEach((btn) => {
@@ -156,6 +343,16 @@ tabs.forEach((btn) => {
     activeTab = btn.dataset.tab;
     const info = TAB_INFO[activeTab];
     tabDescEl.textContent = info.desc;
+
+    if (activeTab === "manage") {
+      creatorView.classList.add("hidden");
+      manageView.classList.remove("hidden");
+      loadManageData();
+      return;
+    }
+
+    manageView.classList.add("hidden");
+    creatorView.classList.remove("hidden");
     step1TitleEl.textContent = info.step1;
     primaryBtnLabelEl.textContent = info.btn;
     primaryFileEl.accept = info.accept;
@@ -176,17 +373,139 @@ function resetSources() {
   previewVideoEl.classList.add("hidden");
   previewImgEl.classList.add("hidden");
   stageEmptyEl.classList.remove("hidden");
+  cropOverlayEl.classList.add("hidden");
   outputBox.classList.add("hidden");
   matrixWrap.classList.add("hidden");
   renderTimeline();
 }
 
-// --- Segmented buttons ---
+// --- Recuadro de recorte interactivo (1:1 / Libre) ---
+function getDisplayedMediaRect() {
+  const stageRect = stageEl.getBoundingClientRect();
+  const sw = stageRect.width;
+  const sh = stageRect.height;
+  const aspect = mediaNatW / Math.max(1, mediaNatH);
+  let w = sw;
+  let h = w / aspect;
+  if (h > sh) {
+    h = sh;
+    w = h * aspect;
+  }
+  return {
+    left: (sw - w) / 2,
+    top: (sh - h) / 2,
+    width: w,
+    height: h,
+  };
+}
+
+function initSquareCrop() {
+  const disp = getDisplayedMediaRect();
+  const sidePx = Math.min(disp.width, disp.height) * 0.78;
+  const wNorm = sidePx / disp.width;
+  const hNorm = sidePx / disp.height;
+  cropRect = {
+    x: (1 - wNorm) / 2,
+    y: (1 - hNorm) / 2,
+    w: wNorm,
+    h: hNorm,
+  };
+}
+
+function renderCropOverlay() {
+  if (!primaryFile || cropMode === "none") {
+    cropOverlayEl.classList.add("hidden");
+    cropInfoLabel.classList.add("hidden");
+    return;
+  }
+  const disp = getDisplayedMediaRect();
+  if (disp.width < 10 || disp.height < 10) return;
+
+  cropOverlayEl.style.left = `${disp.left}px`;
+  cropOverlayEl.style.top = `${disp.top}px`;
+  cropOverlayEl.style.width = `${disp.width}px`;
+  cropOverlayEl.style.height = `${disp.height}px`;
+  cropOverlayEl.classList.remove("hidden");
+  cropInfoLabel.classList.remove("hidden");
+
+  cropBoxEl.style.left = `${cropRect.x * 100}%`;
+  cropBoxEl.style.top = `${cropRect.y * 100}%`;
+  cropBoxEl.style.width = `${cropRect.w * 100}%`;
+  cropBoxEl.style.height = `${cropRect.h * 100}%`;
+}
+
+window.addEventListener("resize", renderCropOverlay);
+
+cropBoxEl.addEventListener("mousedown", (e) => {
+  if (e.target === cropResizeEl) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const overlayRect = cropOverlayEl.getBoundingClientRect();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const orig = { ...cropRect };
+
+  const onMove = (ev) => {
+    const dx = (ev.clientX - startX) / overlayRect.width;
+    const dy = (ev.clientY - startY) / overlayRect.height;
+    cropRect.x = Math.max(0, Math.min(1 - orig.w, orig.x + dx));
+    cropRect.y = Math.max(0, Math.min(1 - orig.h, orig.y + dy));
+    renderCropOverlay();
+  };
+  const onUp = () => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
+cropResizeEl.addEventListener("mousedown", (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const overlayRect = cropOverlayEl.getBoundingClientRect();
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const orig = { ...cropRect };
+
+  const onMove = (ev) => {
+    const dx = (ev.clientX - startX) / overlayRect.width;
+    const dy = (ev.clientY - startY) / overlayRect.height;
+    if (cropMode === "1:1") {
+      const origPx = orig.w * overlayRect.width;
+      const deltaPx = Math.max(ev.clientX - startX, ev.clientY - startY);
+      const maxPx = Math.min(
+        (1 - orig.x) * overlayRect.width,
+        (1 - orig.y) * overlayRect.height
+      );
+      const nextPx = Math.max(40, Math.min(maxPx, origPx + deltaPx));
+      cropRect.w = nextPx / overlayRect.width;
+      cropRect.h = nextPx / overlayRect.height;
+    } else {
+      cropRect.w = Math.max(0.15, Math.min(1 - orig.x, orig.w + dx));
+      cropRect.h = Math.max(0.15, Math.min(1 - orig.y, orig.h + dy));
+    }
+    renderCropOverlay();
+  };
+  const onUp = () => {
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("mouseup", onUp);
+  };
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("mouseup", onUp);
+});
+
 cropBtns.forEach((b) => {
   b.addEventListener("click", () => {
     cropBtns.forEach((x) => x.classList.remove("active"));
     b.classList.add("active");
     cropMode = b.dataset.crop;
+    if (cropMode === "1:1") {
+      initSquareCrop();
+    } else if (cropMode === "free") {
+      cropRect = { x: 0.1, y: 0.1, w: 0.8, h: 0.8 };
+    }
+    renderCropOverlay();
   });
 });
 
@@ -217,6 +536,12 @@ primaryFileEl.addEventListener("change", async () => {
     previewVideoEl.classList.add("hidden");
     previewImgEl.src = url;
     previewImgEl.classList.remove("hidden");
+    previewImgEl.onload = () => {
+      mediaNatW = previewImgEl.naturalWidth || 512;
+      mediaNatH = previewImgEl.naturalHeight || 512;
+      if (cropMode === "1:1") initSquareCrop();
+      renderCropOverlay();
+    };
     if (activeTab === "anim-audio" && !audioFile) {
       totalDuration = 4;
       startSec = 0;
@@ -230,6 +555,10 @@ primaryFileEl.addEventListener("change", async () => {
     previewVideoEl.src = url;
     previewVideoEl.classList.remove("hidden");
     previewVideoEl.onloadedmetadata = () => {
+      mediaNatW = previewVideoEl.videoWidth || 512;
+      mediaNatH = previewVideoEl.videoHeight || 512;
+      if (cropMode === "1:1") initSquareCrop();
+      renderCropOverlay();
       if (activeTab === "video" || !audioFile) {
         totalDuration = Number(previewVideoEl.duration || 4);
         startSec = 0;
@@ -347,20 +676,11 @@ timelineTrack.addEventListener("mousedown", (e) => {
   window.addEventListener("mouseup", up);
 });
 
-startInputEl.addEventListener("change", () => {
-  startSec = Number(startInputEl.value) || 0;
-  seekPreview(startSec);
-  renderTimeline();
-});
-endInputEl.addEventListener("change", () => {
-  endSec = Number(endInputEl.value) || 0;
-  seekPreview(endSec);
-  renderTimeline();
-});
+startInputEl.addEventListener("change", () => { startSec = Number(startInputEl.value) || 0; seekPreview(startSec); renderTimeline(); });
+endInputEl.addEventListener("change", () => { endSec = Number(endInputEl.value) || 0; seekPreview(endSec); renderTimeline(); });
 startMinusBtn.addEventListener("click", () => { startSec -= 0.05; seekPreview(startSec); renderTimeline(); });
 startPlusBtn.addEventListener("click", () => { startSec += 0.05; seekPreview(startSec); renderTimeline(); });
 startToCursorBtn.addEventListener("click", () => { startSec = cursorSec; seekPreview(startSec); renderTimeline(); });
-
 endMinusBtn.addEventListener("click", () => { endSec -= 0.05; seekPreview(endSec); renderTimeline(); });
 endPlusBtn.addEventListener("click", () => { endSec += 0.05; seekPreview(endSec); renderTimeline(); });
 endToCursorBtn.addEventListener("click", () => { endSec = cursorSec; seekPreview(endSec); renderTimeline(); });
@@ -617,12 +937,11 @@ function drawCroppedToCanvas(ctx, src, side) {
   const vw = src.videoWidth || src.displayWidth || src.width;
   const vh = src.videoHeight || src.displayHeight || src.height;
   let sx = 0, sy = 0, sw = vw, sh = vh;
-  if (cropMode === "1:1") {
-    const min = Math.min(vw, vh);
-    sx = (vw - min) / 2;
-    sy = (vh - min) / 2;
-    sw = min;
-    sh = min;
+  if (cropMode !== "none") {
+    sx = Math.max(0, cropRect.x * vw);
+    sy = Math.max(0, cropRect.y * vh);
+    sw = Math.max(1, Math.min(vw - sx, cropRect.w * vw));
+    sh = Math.max(1, Math.min(vh - sy, cropRect.h * vh));
   }
   ctx.clearRect(0, 0, side, side);
   const s = fitMode === "crop" ? Math.max(side / sw, side / sh) : Math.min(side / sw, side / sh);
@@ -814,7 +1133,13 @@ async function encodeWebpUnderLimit(bitmaps, exif, startSide) {
 }
 
 async function buildWebPreviewBlob(start, dur) {
-  if (activeTab === "video" && primaryFile.size <= 3_500_000 && start === 0 && dur >= (totalDuration || 0) - 0.25) {
+  if (
+    activeTab === "video" &&
+    cropMode === "none" &&
+    primaryFile.size <= 3_500_000 &&
+    start === 0 &&
+    dur >= (totalDuration || 0) - 0.25
+  ) {
     return primaryFile;
   }
 
@@ -969,12 +1294,6 @@ publishBtn.addEventListener("click", async () => {
   if (!generatedBundle) return;
   saveCfg();
   const base = (siteUrlEl.value || DEFAULT_SITE).trim().replace(/\/+$/, "");
-  const pwd = adminPwdEl.value || "";
-  if (!pwd) {
-    cfgPanel.classList.remove("hidden");
-    setStatus("Ingresa tu contraseña Admin (ADMIN_PASSWORD) arriba en Config Web / Clave.", true);
-    return;
-  }
 
   publishBtn.disabled = true;
   setStatus("Subiendo sticker a Supabase y publicando en tu web...");
@@ -1000,11 +1319,7 @@ publishBtn.addEventListener("click", async () => {
       (generatedBundle.previewBlob.type || "").includes("webm") ? "preview.webm" : "preview.mp4"
     );
 
-    const res = await fetch(`${base}/api/admin/upload`, {
-      method: "POST",
-      headers: { "x-admin-password": pwd },
-      body: form,
-    });
+    const res = await adminFetch("/api/admin/upload", { method: "POST", body: form });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
 
@@ -1016,5 +1331,145 @@ publishBtn.addEventListener("click", async () => {
     setStatus(err && err.message ? err.message : String(err), true);
   } finally {
     publishBtn.disabled = false;
+  }
+});
+
+// --- Vista Gestión: Eliminar Stickers + Armar Packs VIP ---
+async function loadManageData() {
+  setManageStatus("Cargando stickers y packs...");
+  const base = (siteUrlEl.value || DEFAULT_SITE).trim().replace(/\/+$/, "");
+  try {
+    const [stRes, pkRes] = await Promise.all([
+      adminFetch("/api/admin/stickers"),
+      adminFetch("/api/admin/packs"),
+    ]);
+    const stJson = await stRes.json();
+    const pkJson = await pkRes.json();
+    if (!stRes.ok) throw new Error(stJson.error || `Error HTTP ${stRes.status}`);
+    if (!pkRes.ok) throw new Error(pkJson.error || `Error HTTP ${pkRes.status}`);
+
+    cachedAdminStickers = stJson.stickers || [];
+    const cats = cachedAdminStickers.map((s) => s.category).filter(Boolean);
+    renderCategories(cats);
+
+    // Picker para armar packs
+    packStickerPickerEl.innerHTML = "";
+    for (const s of cachedAdminStickers) {
+      const label = document.createElement("label");
+      label.className = "pick-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = s.id;
+      const img = document.createElement("img");
+      img.src = `https://lxnxttzqgtmawkmfhdzj.supabase.co/storage/v1/object/public/stickers-media/${s.thumb_path}`;
+      const span = document.createElement("span");
+      span.textContent = s.title;
+      label.append(cb, img, span);
+      packStickerPickerEl.appendChild(label);
+    }
+
+    // Lista de packs creados
+    const packs = pkJson.packs || [];
+    packsListEl.innerHTML = packs.length === 0
+      ? `<p class="muted">Todavía no creaste packs. Arma uno arriba.</p>`
+      : "";
+    for (const p of packs) {
+      const row = document.createElement("div");
+      row.className = "manage-row";
+      const left = document.createElement("div");
+      left.className = "manage-left";
+      left.innerHTML = `<div><div class="manage-title">${p.name}</div><div class="manage-sub">${p.is_premium ? `VIP · $${(p.price_cents / 100).toFixed(2)}` : "Gratis"} · ${(p.sticker_ids || []).length} sticker(s)</div></div>`;
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn-danger";
+      delBtn.type = "button";
+      delBtn.textContent = "🗑 Eliminar Pack";
+      delBtn.onclick = async () => {
+        if (!confirm(`¿Eliminar el pack "${p.name}"?`)) return;
+        const r = await adminFetch(`/api/admin/packs?id=${encodeURIComponent(p.id)}`, { method: "DELETE" });
+        if (r.ok) loadManageData();
+      };
+      row.append(left, delBtn);
+      packsListEl.appendChild(row);
+    }
+
+    // Lista de stickers subidos
+    adminStickersListEl.innerHTML = cachedAdminStickers.length === 0
+      ? `<p class="muted">No hay stickers subidos todavía.</p>`
+      : "";
+    for (const s of cachedAdminStickers) {
+      const row = document.createElement("div");
+      row.className = "manage-row";
+      const left = document.createElement("div");
+      left.className = "manage-left";
+      const img = document.createElement("img");
+      img.src = `https://lxnxttzqgtmawkmfhdzj.supabase.co/storage/v1/object/public/stickers-media/${s.thumb_path}`;
+      const info = document.createElement("div");
+      info.innerHTML = `<div class="manage-title">${s.title}</div><div class="manage-sub">${s.category} · ${s.is_premium ? `VIP $${((s.price_cents || 0) / 100).toFixed(2)}` : "Gratis"} · <a href="${base}/sticker/${s.slug}" target="_blank" style="color:#00a884">ver</a></div>`;
+      left.append(img, info);
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "btn-danger";
+      delBtn.type = "button";
+      delBtn.textContent = "🗑 Eliminar";
+      delBtn.onclick = async () => {
+        if (!confirm(`¿Eliminar "${s.title}" de la página y Supabase?`)) return;
+        const r = await adminFetch(`/api/admin/stickers?id=${encodeURIComponent(s.id)}`, { method: "DELETE" });
+        if (r.ok) {
+          setManageStatus(`"${s.title}" eliminado correctamente.`);
+          loadManageData();
+        }
+      };
+      row.append(left, delBtn);
+      adminStickersListEl.appendChild(row);
+    }
+
+    setManageStatus(`Listo: ${cachedAdminStickers.length} sticker(s) y ${packs.length} pack(s).`);
+  } catch (err) {
+    setManageStatus(err && err.message ? err.message : String(err), true);
+  }
+}
+
+refreshManageBtn.addEventListener("click", loadManageData);
+
+createPackBtn.addEventListener("click", async () => {
+  const name = (packNameInputEl.value || "").trim();
+  const description = (packDescInputEl.value || "").trim();
+  const isPremium = packTierSelectEl.value === "vip";
+  const priceCents = isPremium ? Math.round((Number(packPriceUsdEl.value) || 0) * 100) : 0;
+  const stickerIds = Array.from(packStickerPickerEl.querySelectorAll("input[type=checkbox]:checked")).map((el) => el.value);
+
+  if (!name) {
+    setManageStatus("Escribe un nombre para el pack.", true);
+    return;
+  }
+  if (stickerIds.length === 0) {
+    setManageStatus("Marca al menos 1 sticker para el pack.", true);
+    return;
+  }
+
+  createPackBtn.disabled = true;
+  try {
+    const res = await adminFetch("/api/admin/packs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        description,
+        is_premium: isPremium,
+        price_cents: priceCents,
+        sticker_ids: stickerIds,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Error creando pack");
+
+    packNameInputEl.value = "";
+    packDescInputEl.value = "";
+    setManageStatus(`¡Pack "${name}" publicado en la web!`);
+    loadManageData();
+  } catch (err) {
+    setManageStatus(err && err.message ? err.message : String(err), true);
+  } finally {
+    createPackBtn.disabled = false;
   }
 });

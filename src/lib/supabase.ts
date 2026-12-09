@@ -30,6 +30,19 @@ export interface Sticker {
   created_at: string;
 }
 
+export interface PackWithStickers {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  cover_thumb_path: string | null;
+  is_premium: boolean;
+  price_cents: number;
+  is_published: boolean;
+  created_at: string;
+  stickers: Sticker[];
+}
+
 export const STICKER_CATEGORIES = [
   { id: "viral", label: "Virales" },
   { id: "memes", label: "Memes" },
@@ -131,6 +144,36 @@ export async function fetchPublishedStickers(): Promise<{
     stickers: (data as Sticker[]) || [],
     fromSupabase: true,
   };
+}
+
+export async function fetchPublishedPacks(): Promise<PackWithStickers[]> {
+  if (!supabase) return [];
+  const [{ data: packs }, { data: links }, { data: stickers }] = await Promise.all([
+    supabase
+      .from("packs")
+      .select("*")
+      .eq("is_published", true)
+      .order("created_at", { ascending: false })
+      .limit(30),
+    supabase.from("pack_stickers").select("pack_id, sticker_id, position").order("position", { ascending: true }),
+    supabase.from("stickers").select("*").eq("is_published", true),
+  ]);
+
+  if (!packs || packs.length === 0) return [];
+  const stickerMap = new Map<string, Sticker>(((stickers as Sticker[]) || []).map((s) => [s.id, s]));
+  const packStickerIds = new Map<string, string[]>();
+  for (const l of links || []) {
+    const arr = packStickerIds.get(l.pack_id) || [];
+    arr.push(l.sticker_id);
+    packStickerIds.set(l.pack_id, arr);
+  }
+
+  return packs.map((p) => ({
+    ...p,
+    stickers: (packStickerIds.get(p.id) || [])
+      .map((sid) => stickerMap.get(sid))
+      .filter((s): s is Sticker => Boolean(s)),
+  }));
 }
 
 export async function fetchStickerBySlug(slug: string): Promise<Sticker | null> {

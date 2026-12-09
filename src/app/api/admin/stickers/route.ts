@@ -1,39 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getAdminCorsHeaders, verifyAdminRequest } from "@/lib/adminAuth";
 
-function getAdminClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  if (!url || !serviceKey) return null;
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
-function isAuthorized(req: NextRequest): boolean {
-  const configured = process.env.ADMIN_PASSWORD || "";
-  if (!configured) return false;
-  const provided = req.headers.get("x-admin-password") || "";
-  return provided === configured;
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, { status: 204, headers: getAdminCorsHeaders(req) });
 }
 
 export async function GET(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: "Contraseña de administrador incorrecta." }, { status: 401 });
-  }
-  const supabase = getAdminClient();
-  if (!supabase) {
-    return NextResponse.json({ error: "Falta SUPABASE_SERVICE_ROLE_KEY en el servidor." }, { status: 500 });
+  const headers = getAdminCorsHeaders(req);
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status, headers });
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await auth.supabase
     .from("stickers")
     .select("*")
     .order("created_at", { ascending: false })
     .limit(200);
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: 500, headers });
   }
 
   const rows = data || [];
@@ -41,28 +27,29 @@ export async function GET(req: NextRequest) {
   if (rows.length > 0) {
     needsMigration = !("price_cents" in rows[0]) || !("whatsapp_delivery_url" in rows[0]);
   } else {
-    const probe = await supabase.from("stickers").select("price_cents,whatsapp_delivery_url,checkout_url").limit(1);
+    const probe = await auth.supabase
+      .from("stickers")
+      .select("price_cents,whatsapp_delivery_url,checkout_url")
+      .limit(1);
     if (probe.error && /column/i.test(probe.error.message)) {
       needsMigration = true;
     }
   }
 
-  return NextResponse.json({ stickers: rows, needsMigration });
+  return NextResponse.json({ stickers: rows, needsMigration }, { headers });
 }
 
 export async function PATCH(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: "Contraseña de administrador incorrecta." }, { status: 401 });
-  }
-  const supabase = getAdminClient();
-  if (!supabase) {
-    return NextResponse.json({ error: "Falta SUPABASE_SERVICE_ROLE_KEY en el servidor." }, { status: 500 });
+  const headers = getAdminCorsHeaders(req);
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status, headers });
   }
 
   const body = await req.json();
   const id = String(body.id || "");
   if (!id) {
-    return NextResponse.json({ error: "Falta id del sticker." }, { status: 400 });
+    return NextResponse.json({ error: "Falta id del sticker." }, { status: 400, headers });
   }
 
   const payload: Record<string, unknown> = {
@@ -84,47 +71,67 @@ export async function PATCH(req: NextRequest) {
 
   Object.keys(payload).forEach((k) => payload[k] === undefined && delete payload[k]);
 
-  let res = await supabase.from("stickers").update(payload).eq("id", id).select().single();
+  let res = await auth.supabase.from("stickers").update(payload).eq("id", id).select().single();
 
   if (res.error && /column/i.test(res.error.message)) {
     delete payload.price_cents;
     delete payload.whatsapp_delivery_url;
     delete payload.checkout_url;
-    res = await supabase.from("stickers").update(payload).eq("id", id).select().single();
+    res = await auth.supabase.from("stickers").update(payload).eq("id", id).select().single();
     if (!res.error) {
-      return NextResponse.json({
-        sticker: res.data,
-        needsMigration: true,
-        warning: "Guardado sin columnas v2. Ejecuta supabase/migration_v2_mobile_delivery.sql en Supabase.",
-      });
+      return NextResponse.json(
+        {
+          sticker: res.data,
+          needsMigration: true,
+          warning: "Guardado sin columnas v2. Ejecuta supabase/migration_v2_mobile_delivery.sql en Supabase.",
+        },
+        { headers }
+      );
     }
   }
 
   if (res.error) {
-    return NextResponse.json({ error: res.error.message }, { status: 500 });
+    return NextResponse.json({ error: res.error.message }, { status: 500, headers });
   }
 
-  return NextResponse.json({ sticker: res.data, needsMigration: false });
+  return NextResponse.json({ sticker: res.data, needsMigration: false }, { headers });
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: "Contraseña de administrador incorrecta." }, { status: 401 });
-  }
-  const supabase = getAdminClient();
-  if (!supabase) {
-    return NextResponse.json({ error: "Falta SUPABASE_SERVICE_ROLE_KEY en el servidor." }, { status: 500 });
+  const headers = getAdminCorsHeaders(req);
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status, headers });
   }
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get("id") || "";
   if (!id) {
-    return NextResponse.json({ error: "Falta id del sticker." }, { status: 400 });
+    return NextResponse.json({ error: "Falta id del sticker." }, { status: 400, headers });
   }
 
-  const { error } = await supabase.from("stickers").delete().eq("id", id);
+  const { data: row } = await auth.supabase
+    .from("stickers")
+    .select("webp_path,ogg_path,thumb_path,preview_mp4_path,extension_clip_path")
+    .eq("id", id)
+    .maybeSingle();
+
+  const { error } = await auth.supabase.from("stickers").delete().eq("id", id);
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error.message }, { status: 500, headers });
   }
-  return NextResponse.json({ ok: true });
+
+  if (row) {
+    const paths = Array.from(
+      new Set(
+        [row.webp_path, row.ogg_path, row.thumb_path, row.preview_mp4_path, row.extension_clip_path]
+          .filter((p): p is string => Boolean(p))
+      )
+    );
+    if (paths.length > 0) {
+      await auth.supabase.storage.from("stickers-media").remove(paths);
+    }
+  }
+
+  return NextResponse.json({ ok: true }, { headers });
 }

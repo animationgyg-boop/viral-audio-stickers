@@ -1,20 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-
-function corsHeaders(req: NextRequest) {
-  const origin = req.headers.get("origin") || "";
-  const allowed =
-    origin.startsWith("chrome-extension://") ||
-    /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
-    origin === "http://localhost:3000" ||
-    (Boolean(process.env.NEXT_PUBLIC_SITE_URL) && origin === process.env.NEXT_PUBLIC_SITE_URL);
-
-  return {
-    "Access-Control-Allow-Origin": allowed ? origin : "*",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "x-admin-password, Content-Type",
-  };
-}
+import { getAdminCorsHeaders, verifyAdminRequest } from "@/lib/adminAuth";
 
 function slugify(text: string): string {
   return (
@@ -29,28 +14,14 @@ function slugify(text: string): string {
 }
 
 export async function OPTIONS(req: NextRequest) {
-  return new NextResponse(null, { status: 204, headers: corsHeaders(req) });
+  return new NextResponse(null, { status: 204, headers: getAdminCorsHeaders(req) });
 }
 
 export async function POST(req: NextRequest) {
-  const headers = corsHeaders(req);
-  const configuredPwd = process.env.ADMIN_PASSWORD || "";
-  const providedPwd = req.headers.get("x-admin-password") || "";
-
-  if (!configuredPwd || providedPwd !== configuredPwd) {
-    return NextResponse.json(
-      { error: "Contraseña de administrador incorrecta (ADMIN_PASSWORD)." },
-      { status: 401, headers }
-    );
-  }
-
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-  if (!url || !serviceKey) {
-    return NextResponse.json(
-      { error: "Falta configuración de Supabase en el servidor." },
-      { status: 500, headers }
-    );
+  const headers = getAdminCorsHeaders(req);
+  const auth = await verifyAdminRequest(req);
+  if (!auth.ok) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status, headers });
   }
 
   try {
@@ -93,9 +64,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const admin = createClient(url, serviceKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
+    const admin = auth.supabase;
 
     let slug = slugify(title);
     const { data: existing } = await admin

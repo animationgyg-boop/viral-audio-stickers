@@ -1,5 +1,7 @@
 // Script en mundo MAIN de WhatsApp Web para enviar stickers con audio de AudioStickers.lat
 (() => {
+  if (window.__AS_WA_SENDER_READY__) return;
+  window.__AS_WA_SENDER_READY__ = true;
   const SOUND_PROPS = [
     "sound_stickers_consumption_enabled",
     "sound_stickers_creation_enabled",
