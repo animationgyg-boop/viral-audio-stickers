@@ -8,6 +8,7 @@ import {
   supabase,
   type Sticker,
 } from "@/lib/supabase";
+import { WhatsAppAddModal } from "./WhatsAppAddModal";
 
 interface Props {
   sticker: Sticker;
@@ -18,6 +19,7 @@ interface Props {
 export function StickerDetailPlayer({ sticker, previewUrl, thumbUrl }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [plays, setPlays] = useState(sticker.plays_count || 0);
   const [downloads, setDownloads] = useState(sticker.downloads_count || 0);
@@ -75,113 +77,142 @@ export function StickerDetailPlayer({ sticker, previewUrl, thumbUrl }: Props) {
   }
 
   return (
-    <div className="grid gap-8 md:grid-cols-2 items-start">
-      <div className="relative aspect-square w-full overflow-hidden rounded-3xl border border-white/10 bg-black">
-        <video
-          ref={videoRef}
-          src={previewUrl}
-          poster={thumbUrl || undefined}
-          playsInline
-          onEnded={() => setPlaying(false)}
-          onClick={togglePlay}
-          className="h-full w-full cursor-pointer object-contain"
-        />
-        <button
-          type="button"
-          onClick={togglePlay}
-          className="absolute bottom-4 right-4 flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-black shadow-lg hover:bg-[#1fc25c] transition"
-        >
-          {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
-          {playing ? "Pausar" : "Escuchar"}
-        </button>
-      </div>
-
-      <div className="space-y-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <span className="inline-block rounded-full border border-white/15 bg-white/5 px-3 py-0.5 text-xs font-medium text-zinc-200 capitalize">
-              {sticker.category} · {Number(sticker.duration_sec).toFixed(1)}s
-            </span>
-            {sticker.is_premium ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3 py-0.5 text-xs font-bold text-white">
-                <Crown className="h-3.5 w-3.5" /> {priceLabel}
-              </span>
-            ) : (
-              <span className="inline-block rounded-full bg-[#25D366] px-3 py-0.5 text-xs font-bold text-black">
-                GRATIS
-              </span>
-            )}
-          </div>
-          <h1 className="text-3xl font-extrabold text-white">{sticker.title}</h1>
-          <p className="mt-2 text-sm text-zinc-400">
-            Pack: <strong className="text-zinc-200">{sticker.pack_name}</strong> · Autor:{" "}
-            <strong className="text-zinc-200">{sticker.publisher}</strong>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {(sticker.tags || []).map((tag) => (
-            <span key={tag} className="rounded-lg bg-white/5 px-2.5 py-1 text-xs text-zinc-300">
-              #{tag}
-            </span>
-          ))}
-        </div>
-
-        <div className="space-y-3">
-          {sticker.is_premium ? (
-            <a
-              href={hasCheckout ? sticker.checkout_url! : whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={trackAction}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-500 transition shadow-lg shadow-violet-600/25"
-            >
-              <Lock className="h-4 w-4" />
-              {hasCheckout
-                ? `Comprar y recibir en WhatsApp (${priceLabel})`
-                : `Solicitar acceso VIP por WhatsApp (${priceLabel})`}
-            </a>
-          ) : (
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={trackAction}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3.5 text-sm font-bold text-black hover:bg-[#1fc25c] transition shadow-lg shadow-[#25D366]/20"
-            >
-              <MessageCircle className="h-5 w-5" />
-              Añadir a mi WhatsApp (Gratis)
-            </a>
-          )}
-
+    <>
+      <div className="grid gap-8 md:grid-cols-2 items-start">
+        <div className="relative aspect-square w-full overflow-hidden rounded-3xl border border-white/10 bg-black">
+          <video
+            ref={videoRef}
+            src={previewUrl}
+            poster={thumbUrl || undefined}
+            playsInline
+            onEnded={() => setPlaying(false)}
+            onClick={togglePlay}
+            className="h-full w-full cursor-pointer object-contain"
+          />
           <button
             type="button"
-            onClick={handleShare}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-white hover:bg-white/10 transition"
+            onClick={togglePlay}
+            className="absolute bottom-4 right-4 flex items-center gap-2 rounded-full bg-[#25D366] px-4 py-2.5 text-sm font-semibold text-black shadow-lg hover:bg-[#1fc25c] transition"
           >
-            {copied ? <Check className="h-4 w-4 text-[#25D366]" /> : <Share2 className="h-4 w-4" />}
-            {copied ? "Enlace copiado" : "Compartir enlace del sticker"}
+            {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
+            {playing ? "Pausar" : "Escuchar"}
           </button>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 text-xs text-zinc-300 space-y-2">
-          <p className="font-semibold text-white">Cómo guardarlo en tu celular:</p>
-          <p>1. Pulsa el botón de arriba para abrir el mensaje en tu WhatsApp.</p>
-          <p>2. Toca y mantén presionado el sticker con sonido dentro del chat o canal.</p>
-          <p>3. Elige <strong>Añadir a favoritos</strong> y úsalo cuando quieras.</p>
-        </div>
-
-        <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-4 text-xs text-zinc-400 space-y-1">
-          <div className="flex items-center justify-between">
-            <span>Resolución / Duración</span>
-            <span className="text-zinc-200">{sticker.width}×{sticker.height} px · {Number(sticker.duration_sec).toFixed(1)}s</span>
+        <div className="space-y-6">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <span className="inline-block rounded-full border border-white/15 bg-white/5 px-3 py-0.5 text-xs font-medium text-zinc-200 capitalize">
+                {sticker.category} · {Number(sticker.duration_sec).toFixed(1)}s
+              </span>
+              {sticker.is_premium ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3 py-0.5 text-xs font-bold text-white">
+                  <Crown className="h-3.5 w-3.5" /> {priceLabel}
+                </span>
+              ) : (
+                <span className="inline-block rounded-full bg-[#25D366] px-3 py-0.5 text-xs font-bold text-black">
+                  GRATIS
+                </span>
+              )}
+            </div>
+            <h1 className="text-3xl font-extrabold text-white">{sticker.title}</h1>
+            <p className="mt-2 text-sm text-zinc-400">
+              Pack: <strong className="text-zinc-200">{sticker.pack_name}</strong> · Autor:{" "}
+              <strong className="text-zinc-200">{sticker.publisher}</strong>
+            </p>
           </div>
-          <div className="flex items-center justify-between">
-            <span>Reproducciones / Clics a WhatsApp</span>
-            <span className="text-zinc-200">{plays} / {downloads}</span>
+
+          <div className="flex flex-wrap gap-2">
+            {(sticker.tags || []).map((tag) => (
+              <span key={tag} className="rounded-lg bg-white/5 px-2.5 py-1 text-xs text-zinc-300">
+                #{tag}
+              </span>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            {sticker.is_premium ? (
+              hasCheckout || whatsappUrl ? (
+                <a
+                  href={hasCheckout ? sticker.checkout_url! : whatsappUrl!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={trackAction}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-500 transition shadow-lg shadow-violet-600/25"
+                >
+                  <Lock className="h-4 w-4" />
+                  {hasCheckout
+                    ? `Comprar y recibir en WhatsApp (${priceLabel})`
+                    : `Solicitar acceso VIP por WhatsApp (${priceLabel})`}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-500 transition shadow-lg shadow-violet-600/25"
+                >
+                  <Lock className="h-4 w-4" />
+                  Solicitar acceso VIP ({priceLabel})
+                </button>
+              )
+            ) : whatsappUrl ? (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={trackAction}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3.5 text-sm font-bold text-black hover:bg-[#1fc25c] transition shadow-lg shadow-[#25D366]/20"
+              >
+                <MessageCircle className="h-5 w-5" />
+                Añadir a mi WhatsApp (Gratis)
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3.5 text-sm font-bold text-black hover:bg-[#1fc25c] transition shadow-lg shadow-[#25D366]/20"
+              >
+                <MessageCircle className="h-5 w-5" />
+                Añadir a mi WhatsApp (Gratis)
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleShare}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-white hover:bg-white/10 transition"
+            >
+              {copied ? <Check className="h-4 w-4 text-[#25D366]" /> : <Share2 className="h-4 w-4" />}
+              {copied ? "Enlace copiado" : "Compartir enlace del sticker"}
+            </button>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 text-xs text-zinc-300 space-y-2">
+            <p className="font-semibold text-white">Cómo guardarlo en tu celular:</p>
+            <p>1. Pulsa el botón de arriba para abrir el mensaje en tu WhatsApp.</p>
+            <p>2. Toca y mantén presionado el sticker con sonido dentro del chat o canal.</p>
+            <p>3. Elige <strong>Añadir a favoritos</strong> y úsalo cuando quieras.</p>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-4 text-xs text-zinc-400 space-y-1">
+            <div className="flex items-center justify-between">
+              <span>Resolución / Duración</span>
+              <span className="text-zinc-200">{sticker.width}×{sticker.height} px · {Number(sticker.duration_sec).toFixed(1)}s</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Reproducciones / Clics a WhatsApp</span>
+              <span className="text-zinc-200">{plays} / {downloads}</span>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <WhatsAppAddModal
+        sticker={sticker}
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        onTrackAction={trackAction}
+      />
+    </>
   );
 }

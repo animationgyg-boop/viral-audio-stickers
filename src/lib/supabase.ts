@@ -63,9 +63,27 @@ export function formatPrice(priceCents?: number | null): string {
   return `$${(cents / 100).toFixed(2)} USD`;
 }
 
-export function getWhatsAppDeliveryUrl(sticker: Sticker): string {
-  if (sticker.whatsapp_delivery_url && /^https?:\/\//i.test(sticker.whatsapp_delivery_url)) {
-    return sticker.whatsapp_delivery_url;
+function isRealChannelUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim().replace(/\/+$/, "").toLowerCase();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  if (trimmed === "https://whatsapp.com" || trimmed === "https://www.whatsapp.com") return false;
+  if (trimmed.endsWith("/your-channel")) return false;
+  return true;
+}
+
+export function hasConfiguredWhatsAppTarget(sticker: Sticker): boolean {
+  if (sticker.whatsapp_delivery_url && /^https?:\/\//i.test(sticker.whatsapp_delivery_url.trim())) {
+    return true;
+  }
+  const waNumber = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "").replace(/[^0-9]/g, "");
+  if (waNumber) return true;
+  return isRealChannelUrl(process.env.NEXT_PUBLIC_WHATSAPP_CHANNEL_URL);
+}
+
+export function getWhatsAppDeliveryUrl(sticker: Sticker): string | null {
+  if (sticker.whatsapp_delivery_url && /^https?:\/\//i.test(sticker.whatsapp_delivery_url.trim())) {
+    return sticker.whatsapp_delivery_url.trim();
   }
   const waNumber = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "").replace(/[^0-9]/g, "");
   if (waNumber) {
@@ -74,7 +92,11 @@ export function getWhatsAppDeliveryUrl(sticker: Sticker): string {
     );
     return `https://wa.me/${waNumber}?text=${text}`;
   }
-  return process.env.NEXT_PUBLIC_WHATSAPP_CHANNEL_URL || "https://whatsapp.com";
+  const channelUrl = process.env.NEXT_PUBLIC_WHATSAPP_CHANNEL_URL || "";
+  if (isRealChannelUrl(channelUrl)) {
+    return channelUrl.trim();
+  }
+  return null;
 }
 
 export async function fetchPublishedStickers(): Promise<{
