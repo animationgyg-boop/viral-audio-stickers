@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Play, Pause, Volume2, Crown, ArrowUpRight, MessageCircle, Lock } from "lucide-react";
+import { Play, Pause, Volume2, Crown, ArrowUpRight, MessageCircle, Lock, Heart } from "lucide-react";
 import {
   formatPrice,
   getPublicMediaUrl,
@@ -10,6 +10,7 @@ import {
   supabase,
   type Sticker,
 } from "@/lib/supabase";
+import { useAuthFavorites } from "./AuthFavoritesProvider";
 import { WhatsAppAddModal } from "./WhatsAppAddModal";
 
 interface StickerCardProps {
@@ -19,11 +20,13 @@ interface StickerCardProps {
 
 export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const { favoriteIds, toggleFavorite } = useAuthFavorites();
   const [playing, setPlaying] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [plays, setPlays] = useState(sticker.plays_count || 0);
   const [downloads, setDownloads] = useState(sticker.downloads_count || 0);
 
+  const isFav = favoriteIds.has(sticker.id);
   const previewUrl = getPublicMediaUrl(sticker.preview_mp4_path);
   const thumbUrl = getPublicMediaUrl(sticker.thumb_path);
   const whatsappUrl = getWhatsAppDeliveryUrl(sticker);
@@ -83,6 +86,20 @@ export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
               <Volume2 className="h-12 w-12" />
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={() => toggleFavorite(sticker.id)}
+            aria-label={isFav ? `Quitar ${sticker.title} de favoritos` : `Guardar ${sticker.title} en favoritos`}
+            title={isFav ? "En tus favoritos" : "Guardar en favoritos (requiere Google)"}
+            className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-sm transition ${
+              isFav
+                ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30"
+                : "bg-black/65 text-zinc-300 hover:bg-black/85 hover:text-rose-400"
+            }`}
+          >
+            <Heart className={`h-4 w-4 ${isFav ? "fill-current" : ""}`} />
+          </button>
 
           <button
             type="button"
