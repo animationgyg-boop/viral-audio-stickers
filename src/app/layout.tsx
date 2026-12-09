@@ -4,9 +4,9 @@ import { Volume2, Sparkles } from "lucide-react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "WA Audio Stickers | Stickers con Sonido Virales para WhatsApp",
+  title: "AudioStickers.lat | Stickers con Sonido Virales para WhatsApp",
   description:
-    "Explora, escucha y descarga stickers con audio virales listos para WhatsApp Web y móvil.",
+    "Escucha y añade stickers con audio virales directo a tu WhatsApp desde el celular, sin instalar aplicaciones ni extensiones.",
 };
 
 export default function RootLayout({
@@ -30,20 +30,20 @@ export default function RootLayout({
                   AudioStickers.lat
                 </span>
                 <span className="block text-[11px] text-zinc-400">
-                  Stickers con sonido virales
+                  Stickers con sonido para tu celular
                 </span>
               </div>
             </Link>
 
             <nav className="flex items-center gap-3">
               <a
-                href="#como-usar"
+                href="/#como-usar"
                 className="hidden sm:inline-block rounded-lg px-3 py-1.5 text-sm text-zinc-300 hover:bg-white/5 hover:text-white transition"
               >
-                Cómo enviarlos
+                Cómo agregarlo en el celular
               </a>
               <a
-                href="#vip"
+                href="/#vip"
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 text-sm font-medium text-violet-200 hover:bg-violet-500/25 transition"
               >
                 <Sparkles className="h-3.5 w-3.5" />
@@ -66,10 +66,13 @@ export default function RootLayout({
         <footer className="border-t border-white/10 bg-black/40 py-8 text-center text-xs text-zinc-400">
           <div className="mx-auto max-w-6xl px-4 space-y-2">
             <p className="text-zinc-300 font-medium">
-              WA Audio Stickers — Catálogo automatizado con FFmpeg + Next.js + Supabase
+              AudioStickers.lat — Catálogo oficial de stickers con audio para WhatsApp móvil y web
             </p>
             <p>
-              Proyecto independiente no afiliado con WhatsApp LLC ni Meta. Los stickers con sonido requieren una versión compatible de WhatsApp.
+              Proyecto independiente no afiliado con WhatsApp LLC ni Meta. Para reproducir sonido en stickers actualiza WhatsApp a la última versión.{" "}
+              <Link href="/admin" className="text-zinc-500 hover:text-zinc-300 underline underline-offset-2 ml-1">
+                Admin
+              </Link>
             </p>
           </div>
         </footer>

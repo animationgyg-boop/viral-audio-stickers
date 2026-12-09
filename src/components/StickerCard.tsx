@@ -2,8 +2,14 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { Download, Play, Pause, Volume2, Crown, ArrowUpRight } from "lucide-react";
-import { getPublicMediaUrl, supabase, type Sticker } from "@/lib/supabase";
+import { Play, Pause, Volume2, Crown, ArrowUpRight, MessageCircle, Lock } from "lucide-react";
+import {
+  formatPrice,
+  getPublicMediaUrl,
+  getWhatsAppDeliveryUrl,
+  supabase,
+  type Sticker,
+} from "@/lib/supabase";
 
 interface StickerCardProps {
   sticker: Sticker;
@@ -18,7 +24,11 @@ export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
 
   const previewUrl = getPublicMediaUrl(sticker.preview_mp4_path);
   const thumbUrl = getPublicMediaUrl(sticker.thumb_path);
-  const clipUrl = getPublicMediaUrl(sticker.extension_clip_path);
+  const whatsappUrl = getWhatsAppDeliveryUrl(sticker);
+  const hasCheckout = Boolean(sticker.checkout_url && /^https?:\/\//i.test(sticker.checkout_url));
+  const priceLabel = sticker.is_premium
+    ? (sticker.price_cents && sticker.price_cents > 0 ? formatPrice(sticker.price_cents) : "VIP")
+    : "Gratis";
 
   async function togglePlay() {
     const v = videoRef.current;
@@ -42,7 +52,7 @@ export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
     }
   }
 
-  async function handleDownload() {
+  async function trackAction() {
     setDownloads((d) => d + 1);
     if (!isDemo && supabase) {
       await supabase.rpc("increment_sticker_download", { target_slug: sticker.slug });
@@ -82,9 +92,13 @@ export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
           <span className="rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-zinc-200 backdrop-blur-sm">
             {Number(sticker.duration_sec).toFixed(1)}s
           </span>
-          {sticker.is_premium && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-violet-600/90 px-2 py-0.5 text-[11px] font-semibold text-white">
-              <Crown className="h-3 w-3" /> VIP
+          {sticker.is_premium ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-violet-600/95 px-2.5 py-0.5 text-[11px] font-bold text-white shadow">
+              <Crown className="h-3 w-3" /> {priceLabel}
+            </span>
+          ) : (
+            <span className="rounded-full bg-[#25D366]/90 px-2.5 py-0.5 text-[11px] font-bold text-black shadow">
+              GRATIS
             </span>
           )}
         </div>
@@ -102,14 +116,17 @@ export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
             <Link
               href={`/sticker/${sticker.slug}`}
               className="text-zinc-400 hover:text-white"
-              title="Ver página del sticker"
+              title="Ver detalle del sticker"
             >
               <ArrowUpRight className="h-4 w-4" />
             </Link>
           </div>
 
           <div className="mt-1.5 flex flex-wrap gap-1">
-            {(sticker.tags || []).slice(0, 3).map((tag) => (
+            <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[11px] font-medium text-zinc-200 capitalize">
+              {sticker.category || "viral"}
+            </span>
+            {(sticker.tags || []).slice(0, 2).map((tag) => (
               <span
                 key={tag}
                 className="rounded-md bg-white/5 px-1.5 py-0.5 text-[11px] text-zinc-400"
@@ -122,25 +139,41 @@ export function StickerCard({ sticker, isDemo = false }: StickerCardProps) {
 
         <div className="flex items-center justify-between border-t border-white/5 pt-3 text-xs text-zinc-400">
           <span>
-            ▶ {plays} · ⬇ {downloads}
+            ▶ {plays} · 📲 {downloads}
           </span>
-          {clipUrl ? (
-            <a
-              href={clipUrl}
-              download={`${sticker.slug}-whatsapp-clip.mp4`}
-              onClick={handleDownload}
-              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 font-medium text-white hover:bg-[#25D366] hover:text-black transition"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Descargar
-            </a>
+
+          {sticker.is_premium ? (
+            hasCheckout ? (
+              <a
+                href={sticker.checkout_url!}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={trackAction}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 font-semibold text-white hover:bg-violet-500 transition"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Desbloquear {priceLabel}
+              </a>
+            ) : (
+              <Link
+                href={`/sticker/${sticker.slug}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-1.5 font-semibold text-white hover:bg-violet-500 transition"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Ver VIP
+              </Link>
+            )
           ) : (
-            <Link
-              href={`/sticker/${sticker.slug}`}
-              className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 font-medium text-white hover:bg-white/20 transition"
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={trackAction}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-1.5 font-semibold text-black hover:bg-[#1fc25c] transition"
             >
-              Ver detalle
-            </Link>
+              <MessageCircle className="h-3.5 w-3.5" />
+              Añadir a WhatsApp
+            </a>
           )}
         </div>
       </div>

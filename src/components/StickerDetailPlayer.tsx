@@ -1,28 +1,34 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Download, Play, Pause, FileAudio, Image as ImageIcon, Film } from "lucide-react";
-import { supabase, type Sticker } from "@/lib/supabase";
+import { Play, Pause, MessageCircle, Lock, Crown, Share2, Check } from "lucide-react";
+import {
+  formatPrice,
+  getWhatsAppDeliveryUrl,
+  supabase,
+  type Sticker,
+} from "@/lib/supabase";
 
 interface Props {
   sticker: Sticker;
   previewUrl: string;
   thumbUrl: string;
-  clipUrl: string;
-  webpUrl: string;
-  oggUrl: string;
 }
 
-export function StickerDetailPlayer({
-  sticker,
-  previewUrl,
-  thumbUrl,
-  clipUrl,
-  webpUrl,
-  oggUrl,
-}: Props) {
+export function StickerDetailPlayer({ sticker, previewUrl, thumbUrl }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [plays, setPlays] = useState(sticker.plays_count || 0);
+  const [downloads, setDownloads] = useState(sticker.downloads_count || 0);
+
+  const whatsappUrl = getWhatsAppDeliveryUrl(sticker);
+  const hasCheckout = Boolean(sticker.checkout_url && /^https?:\/\//i.test(sticker.checkout_url));
+  const priceLabel = sticker.is_premium
+    ? sticker.price_cents && sticker.price_cents > 0
+      ? formatPrice(sticker.price_cents)
+      : "VIP"
+    : "GRATIS";
 
   async function togglePlay() {
     const v = videoRef.current;
@@ -37,6 +43,7 @@ export function StickerDetailPlayer({
       v.muted = false;
       await v.play();
       setPlaying(true);
+      setPlays((p) => p + 1);
       if (supabase) {
         await supabase.rpc("increment_sticker_play", { target_slug: sticker.slug });
       }
@@ -45,10 +52,26 @@ export function StickerDetailPlayer({
     }
   }
 
-  async function trackDownload() {
+  async function trackAction() {
+    setDownloads((d) => d + 1);
     if (supabase) {
       await supabase.rpc("increment_sticker_download", { target_slug: sticker.slug });
     }
+  }
+
+  async function handleShare() {
+    const url = window.location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: sticker.title, url });
+        return;
+      } catch {
+        // fallback clipboard
+      }
+    }
+    await navigator.clipboard.writeText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   }
 
   return (
@@ -75,9 +98,20 @@ export function StickerDetailPlayer({
 
       <div className="space-y-6">
         <div>
-          <span className="inline-block rounded-full border border-[#25D366]/30 bg-[#25D366]/10 px-3 py-0.5 text-xs font-medium text-[#25D366] mb-3">
-            {sticker.category} · {Number(sticker.duration_sec).toFixed(1)}s
-          </span>
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <span className="inline-block rounded-full border border-white/15 bg-white/5 px-3 py-0.5 text-xs font-medium text-zinc-200 capitalize">
+              {sticker.category} · {Number(sticker.duration_sec).toFixed(1)}s
+            </span>
+            {sticker.is_premium ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet-600 px-3 py-0.5 text-xs font-bold text-white">
+                <Crown className="h-3.5 w-3.5" /> {priceLabel}
+              </span>
+            ) : (
+              <span className="inline-block rounded-full bg-[#25D366] px-3 py-0.5 text-xs font-bold text-black">
+                GRATIS
+              </span>
+            )}
+          </div>
           <h1 className="text-3xl font-extrabold text-white">{sticker.title}</h1>
           <p className="mt-2 text-sm text-zinc-400">
             Pack: <strong className="text-zinc-200">{sticker.pack_name}</strong> · Autor:{" "}
@@ -94,52 +128,57 @@ export function StickerDetailPlayer({
         </div>
 
         <div className="space-y-3">
-          <a
-            href={clipUrl}
-            download={`${sticker.slug}-whatsapp-clip.mp4`}
-            onClick={trackDownload}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 text-sm font-bold text-black hover:bg-[#1fc25c] transition shadow-lg shadow-[#25D366]/20"
-          >
-            <Film className="h-4 w-4" />
-            Descargar Clip MP4 (listo para WhatsApp Web)
-          </a>
+          {sticker.is_premium ? (
+            <a
+              href={hasCheckout ? sticker.checkout_url! : whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={trackAction}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-violet-500 transition shadow-lg shadow-violet-600/25"
+            >
+              <Lock className="h-4 w-4" />
+              {hasCheckout
+                ? `Comprar y recibir en WhatsApp (${priceLabel})`
+                : `Solicitar acceso VIP por WhatsApp (${priceLabel})`}
+            </a>
+          ) : (
+            <a
+              href={whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={trackAction}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3.5 text-sm font-bold text-black hover:bg-[#1fc25c] transition shadow-lg shadow-[#25D366]/20"
+            >
+              <MessageCircle className="h-5 w-5" />
+              Añadir a mi WhatsApp (Gratis)
+            </a>
+          )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <a
-              href={webpUrl}
-              download={`${sticker.slug}.webp`}
-              onClick={trackDownload}
-              className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              <ImageIcon className="h-4 w-4 text-[#25D366]" />
-              Sticker WebP ({Math.round(sticker.webp_bytes / 1024)} KB)
-            </a>
-            <a
-              href={oggUrl}
-              download={`${sticker.slug}.ogg`}
-              onClick={trackDownload}
-              className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-white hover:bg-white/10 transition"
-            >
-              <FileAudio className="h-4 w-4 text-violet-400" />
-              Audio OGG ({Math.round(sticker.ogg_bytes / 1024)} KB)
-            </a>
-          </div>
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-medium text-white hover:bg-white/10 transition"
+          >
+            {copied ? <Check className="h-4 w-4 text-[#25D366]" /> : <Share2 className="h-4 w-4" />}
+            {copied ? "Enlace copiado" : "Compartir enlace del sticker"}
+          </button>
         </div>
 
-        <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 text-xs text-zinc-400 space-y-1">
+        <div className="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 text-xs text-zinc-300 space-y-2">
+          <p className="font-semibold text-white">Cómo guardarlo en tu celular:</p>
+          <p>1. Pulsa el botón de arriba para abrir el mensaje en tu WhatsApp.</p>
+          <p>2. Toca y mantén presionado el sticker con sonido dentro del chat o canal.</p>
+          <p>3. Elige <strong>Añadir a favoritos</strong> y úsalo cuando quieras.</p>
+        </div>
+
+        <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-4 text-xs text-zinc-400 space-y-1">
           <div className="flex items-center justify-between">
-            <span>Resolución / FPS</span>
-            <span className="text-zinc-200">{sticker.width}×{sticker.height} px · {sticker.fps} fps</span>
+            <span>Resolución / Duración</span>
+            <span className="text-zinc-200">{sticker.width}×{sticker.height} px · {Number(sticker.duration_sec).toFixed(1)}s</span>
           </div>
           <div className="flex items-center justify-between">
-            <span>Reproducciones / Descargas</span>
-            <span className="text-zinc-200">{sticker.plays_count} / {sticker.downloads_count}</span>
-          </div>
-          <div className="flex items-center justify-between">
-            <span>Hash audio (sound-sha256)</span>
-            <span className="font-mono text-[10px] text-zinc-300 truncate max-w-[200px]">
-              {sticker.sound_sha256}
-            </span>
+            <span>Reproducciones / Clics a WhatsApp</span>
+            <span className="text-zinc-200">{plays} / {downloads}</span>
           </div>
         </div>
       </div>

@@ -29,6 +29,9 @@ function parseArgs(argv) {
     dir: "",
     category: "viral",
     premium: false,
+    priceCents: 0,
+    waUrl: "",
+    checkoutUrl: "",
   };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
@@ -39,8 +42,14 @@ function parseArgs(argv) {
     if (k === "--dir" || k === "-d") args.dir = path.resolve(next());
     else if (k === "--category" || k === "-c") args.category = next().toLowerCase();
     else if (k === "--premium") args.premium = true;
+    else if (k === "--free") args.premium = false;
+    else if (k === "--price") args.priceCents = Math.max(0, Math.round(Number(next()) || 0));
+    else if (k === "--wa-url") args.waUrl = next();
+    else if (k === "--checkout-url") args.checkoutUrl = next();
     else if (k === "--help" || k === "-h") {
-      console.log("Uso: node scripts/upload_to_supabase.mjs --dir <carpeta_sticker> [--category viral] [--premium]");
+      console.log(
+        "Uso: node scripts/upload_to_supabase.mjs --dir <carpeta> [--category viral] [--premium] [--price 199] [--wa-url <url>] [--checkout-url <url>]"
+      );
       process.exit(0);
     } else {
       throw new Error(`Argumento desconocido: ${k}`);
@@ -117,18 +126,32 @@ async function main() {
     preview_mp4_path: storagePaths.preview_mp4_path,
     extension_clip_path: storagePaths.extension_clip_path,
     is_premium: args.premium,
+    price_cents: args.premium ? args.priceCents : 0,
+    whatsapp_delivery_url: args.waUrl || null,
+    checkout_url: args.checkoutUrl || null,
     is_published: true,
   };
 
-  const { data, error: dbErr } = await supabase
+  let res = await supabase
     .from("stickers")
     .upsert(row, { onConflict: "slug" })
     .select()
     .single();
 
-  if (dbErr) throw new Error(`Error guardando en Supabase DB: ${dbErr.message}`);
+  if (res.error && /column/i.test(res.error.message)) {
+    delete row.price_cents;
+    delete row.whatsapp_delivery_url;
+    delete row.checkout_url;
+    res = await supabase
+      .from("stickers")
+      .upsert(row, { onConflict: "slug" })
+      .select()
+      .single();
+  }
 
-  console.log(JSON.stringify({ ok: true, sticker: data }, null, 2));
+  if (res.error) throw new Error(`Error guardando en Supabase DB: ${res.error.message}`);
+
+  console.log(JSON.stringify({ ok: true, sticker: res.data }, null, 2));
 }
 
 main().catch((err) => {

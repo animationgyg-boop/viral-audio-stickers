@@ -11,6 +11,9 @@ function main() {
   const passthrough = [];
   let category = "viral";
   let premium = false;
+  let price = "";
+  let waUrl = "";
+  let checkoutUrl = "";
 
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i++) {
@@ -19,6 +22,14 @@ function main() {
       category = argv[++i] || "viral";
     } else if (arg === "--premium") {
       premium = true;
+    } else if (arg === "--free") {
+      premium = false;
+    } else if (arg === "--price") {
+      price = argv[++i] || "0";
+    } else if (arg === "--wa-url") {
+      waUrl = argv[++i] || "";
+    } else if (arg === "--checkout-url") {
+      checkoutUrl = argv[++i] || "";
     } else {
       passthrough.push(arg);
     }
@@ -36,6 +47,9 @@ function main() {
   console.log("2/2 Subiendo assets y metadata a Supabase...");
   const uploadArgs = [uploadScript, "--dir", parsed.output_dir, "--category", category];
   if (premium) uploadArgs.push("--premium");
+  if (price) uploadArgs.push("--price", price);
+  if (waUrl) uploadArgs.push("--wa-url", waUrl);
+  if (checkoutUrl) uploadArgs.push("--checkout-url", checkoutUrl);
   const upOut = execFileSync(process.execPath, uploadArgs, { encoding: "utf8" });
   console.log(upOut);
 }

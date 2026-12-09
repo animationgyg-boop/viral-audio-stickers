@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
   return {
     title: `${sticker.title} — Sticker con Audio para WhatsApp`,
-    description: `Escucha y descarga el sticker con sonido "${sticker.title}" (${sticker.tags.join(", ")}) listo para WhatsApp.`,
+    description: `Escucha y añade el sticker con sonido "${sticker.title}" (${sticker.tags.join(", ")}) directo a tu WhatsApp desde el celular.`,
   };
 }
 
@@ -42,9 +42,6 @@ export default async function StickerPage({ params }: PageProps) {
         sticker={sticker}
         previewUrl={getPublicMediaUrl(sticker.preview_mp4_path)}
         thumbUrl={getPublicMediaUrl(sticker.thumb_path)}
-        clipUrl={getPublicMediaUrl(sticker.extension_clip_path)}
-        webpUrl={getPublicMediaUrl(sticker.webp_path)}
-        oggUrl={getPublicMediaUrl(sticker.ogg_path)}
       />
     </div>
   );

@@ -21,11 +21,24 @@ export interface Sticker {
   preview_mp4_path: string;
   extension_clip_path: string;
   is_premium: boolean;
+  price_cents?: number;
+  whatsapp_delivery_url?: string | null;
+  checkout_url?: string | null;
   is_published: boolean;
   plays_count: number;
   downloads_count: number;
   created_at: string;
 }
+
+export const STICKER_CATEGORIES = [
+  { id: "viral", label: "Virales" },
+  { id: "memes", label: "Memes" },
+  { id: "risas", label: "Risas" },
+  { id: "anime", label: "Anime" },
+  { id: "gaming", label: "Gaming" },
+  { id: "futbol", label: "Fútbol" },
+  { id: "musica", label: "Música" },
+] as const;
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -42,6 +55,26 @@ export function getPublicMediaUrl(storagePath: string): string {
   if (!supabaseUrl) return "";
   const clean = storagePath.replace(/^\/+/, "");
   return `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/object/public/stickers-media/${clean}`;
+}
+
+export function formatPrice(priceCents?: number | null): string {
+  const cents = Number(priceCents || 0);
+  if (cents <= 0) return "Gratis";
+  return `$${(cents / 100).toFixed(2)} USD`;
+}
+
+export function getWhatsAppDeliveryUrl(sticker: Sticker): string {
+  if (sticker.whatsapp_delivery_url && /^https?:\/\//i.test(sticker.whatsapp_delivery_url)) {
+    return sticker.whatsapp_delivery_url;
+  }
+  const waNumber = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "").replace(/[^0-9]/g, "");
+  if (waNumber) {
+    const text = encodeURIComponent(
+      `Hola! Quiero recibir el sticker con audio "${sticker.title}" (código: ${sticker.slug})`
+    );
+    return `https://wa.me/${waNumber}?text=${text}`;
+  }
+  return process.env.NEXT_PUBLIC_WHATSAPP_CHANNEL_URL || "https://whatsapp.com";
 }
 
 export async function fetchPublishedStickers(): Promise<{
