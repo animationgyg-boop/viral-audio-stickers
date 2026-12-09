@@ -1,0 +1,1020 @@
+const DEFAULT_SITE = "https://viral-audio-stickers.vercel.app";
+const MAX_STICKER_BYTES = 1_000_000;
+const SAFE_WEBP_BYTES = 920_000;
+const SAMPLE_RATE = 48000;
+const SIDES = [512, 384, 320, 256, 192];
+const FPS_LIST = [25, 20, 15, 12, 10];
+const te = new TextEncoder();
+
+// --- Elementos UI ---
+const toggleCfgBtn = document.getElementById("toggle-cfg-btn");
+const cfgPanel = document.getElementById("cfg-panel");
+const siteUrlEl = document.getElementById("site-url");
+const adminPwdEl = document.getElementById("admin-password");
+
+const tabs = document.querySelectorAll(".tab");
+const tabDescEl = document.getElementById("tab-desc");
+const step1TitleEl = document.getElementById("step1-title");
+const primaryBtnLabelEl = document.getElementById("primary-btn-label");
+const primaryFileEl = document.getElementById("primary-file");
+const primaryFileNameEl = document.getElementById("primary-file-name");
+const sourceAudioRow = document.getElementById("source-audio-row");
+const audioFileEl = document.getElementById("audio-file");
+const audioFileNameEl = document.getElementById("audio-file-name");
+
+const previewVideoEl = document.getElementById("preview-video");
+const previewImgEl = document.getElementById("preview-img");
+const stageEmptyEl = document.getElementById("stage-empty");
+const helperAudioEl = document.getElementById("helper-audio");
+
+const cropBtns = document.querySelectorAll("#crop-group .seg-btn");
+const fitBtns = document.querySelectorAll("#fit-group .seg-btn");
+const stereoCheckEl = document.getElementById("stereo-check");
+
+const timelineTrack = document.getElementById("timeline-track");
+const timelineRange = document.getElementById("timeline-range");
+const timelineCursor = document.getElementById("timeline-cursor");
+const handleStart = document.getElementById("handle-start");
+const handleEnd = document.getElementById("handle-end");
+const totalDurLabel = document.getElementById("total-dur-label");
+const cursorLabel = document.getElementById("cursor-label");
+const trimDurLabel = document.getElementById("trim-dur-label");
+
+const startInputEl = document.getElementById("start-input");
+const endInputEl = document.getElementById("end-input");
+const startMinusBtn = document.getElementById("start-minus");
+const startPlusBtn = document.getElementById("start-plus");
+const startToCursorBtn = document.getElementById("start-to-cursor");
+const endMinusBtn = document.getElementById("end-minus");
+const endPlusBtn = document.getElementById("end-plus");
+const endToCursorBtn = document.getElementById("end-to-cursor");
+
+const playTrimBtn = document.getElementById("play-trim-btn");
+const playCursorBtn = document.getElementById("play-cursor-btn");
+const playEndBtn = document.getElementById("play-end-btn");
+
+const calcBtn = document.getElementById("calc-btn");
+const matrixWrap = document.getElementById("matrix-wrap");
+const selectedComboLabel = document.getElementById("selected-combo-label");
+
+const titleInputEl = document.getElementById("title-input");
+const categorySelectEl = document.getElementById("category-select");
+const tagsInputEl = document.getElementById("tags-input");
+const tierSelectEl = document.getElementById("tier-select");
+const priceUsdEl = document.getElementById("price-usd");
+const checkoutUrlEl = document.getElementById("checkout-url");
+const createBtn = document.getElementById("create-btn");
+const statusBar = document.getElementById("status-bar");
+const outputBox = document.getElementById("output-box");
+const outWebpImg = document.getElementById("out-webp-img");
+const outOggAudio = document.getElementById("out-ogg-audio");
+const outStats = document.getElementById("out-stats");
+const savePcBtn = document.getElementById("save-pc-btn");
+const publishBtn = document.getElementById("publish-btn");
+const publishedBanner = document.getElementById("published-banner");
+
+// --- Estado ---
+let activeTab = "video"; // "video" | "image-audio" | "anim-audio"
+let cropMode = "none";   // "none" | "1:1"
+let fitMode = "fit";     // "fit" | "crop"
+let primaryFile = null;
+let audioFile = null;
+let primaryKind = "video"; // "video" | "image" | "gif"
+let totalDuration = 0;
+let startSec = 0;
+let endSec = 0;
+let cursorSec = 0;
+let selectedSide = 512;
+let selectedFps = 15;
+let playStopTimer = null;
+let generatedBundle = null;
+
+// --- Config persistente ---
+chrome.storage.local.get(["as_admin_cfg"], (res) => {
+  const cfg = res.as_admin_cfg || {};
+  siteUrlEl.value = cfg.siteUrl || DEFAULT_SITE;
+  adminPwdEl.value = cfg.adminPassword || "";
+});
+
+function saveCfg() {
+  chrome.storage.local.set({
+    as_admin_cfg: {
+      siteUrl: (siteUrlEl.value || DEFAULT_SITE).trim().replace(/\/+$/, ""),
+      adminPassword: adminPwdEl.value || "",
+    },
+  });
+}
+
+siteUrlEl.addEventListener("change", saveCfg);
+adminPwdEl.addEventListener("change", saveCfg);
+toggleCfgBtn.addEventListener("click", () => cfgPanel.classList.toggle("hidden"));
+
+tierSelectEl.addEventListener("change", () => {
+  const vip = tierSelectEl.value === "vip";
+  priceUsdEl.disabled = !vip;
+  checkoutUrlEl.disabled = !vip;
+});
+
+function setStatus(msg, isError = false) {
+  statusBar.textContent = msg;
+  statusBar.classList.remove("hidden", "error");
+  if (isError) statusBar.classList.add("error");
+}
+
+// --- Pestañas ---
+const TAB_INFO = {
+  video: {
+    desc: "Un video con su propio sonido: se recorta el tramo y la imagen y el audio van juntos.",
+    step1: "Video",
+    btn: "Elegir video...",
+    accept: "video/*",
+    hint: "Cualquier video con sonido.",
+    needAudioRow: false,
+  },
+  "image-audio": {
+    desc: "Una imagen fija con el audio que elijas: el sticker dura lo que dure el tramo de audio.",
+    step1: "Imagen y audio",
+    btn: "Elegir imagen...",
+    accept: "image/*",
+    hint: "PNG, JPG o WebP.",
+    needAudioRow: true,
+  },
+  "anim-audio": {
+    desc: "Una animación (video o GIF) acompañada de otro audio independiente.",
+    step1: "Video o GIF + audio",
+    btn: "Elegir video o GIF...",
+    accept: "video/*,image/gif,image/webp",
+    hint: "Video MP4/WebM, GIF o WebP animado.",
+    needAudioRow: true,
+  },
+};
+
+tabs.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    tabs.forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    activeTab = btn.dataset.tab;
+    const info = TAB_INFO[activeTab];
+    tabDescEl.textContent = info.desc;
+    step1TitleEl.textContent = info.step1;
+    primaryBtnLabelEl.textContent = info.btn;
+    primaryFileEl.accept = info.accept;
+    primaryFileNameEl.textContent = info.hint;
+    sourceAudioRow.classList.toggle("hidden", !info.needAudioRow);
+    resetSources();
+  });
+});
+
+function resetSources() {
+  primaryFile = null;
+  audioFile = null;
+  totalDuration = 0;
+  startSec = 0;
+  endSec = 0;
+  cursorSec = 0;
+  generatedBundle = null;
+  previewVideoEl.classList.add("hidden");
+  previewImgEl.classList.add("hidden");
+  stageEmptyEl.classList.remove("hidden");
+  outputBox.classList.add("hidden");
+  matrixWrap.classList.add("hidden");
+  renderTimeline();
+}
+
+// --- Segmented buttons ---
+cropBtns.forEach((b) => {
+  b.addEventListener("click", () => {
+    cropBtns.forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+    cropMode = b.dataset.crop;
+  });
+});
+
+fitBtns.forEach((b) => {
+  b.addEventListener("click", () => {
+    fitBtns.forEach((x) => x.classList.remove("active"));
+    b.classList.add("active");
+    fitMode = b.dataset.fit;
+  });
+});
+
+// --- Carga de archivos ---
+primaryFileEl.addEventListener("change", async () => {
+  const f = primaryFileEl.files && primaryFileEl.files[0];
+  if (!f) return;
+  primaryFile = f;
+  primaryFileNameEl.textContent = `${f.name} (${(f.size / 1024).toFixed(0)} KB)`;
+  if (!titleInputEl.value) {
+    titleInputEl.value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+  }
+
+  const isImg = /^image\//i.test(f.type);
+  const url = URL.createObjectURL(f);
+  stageEmptyEl.classList.add("hidden");
+
+  if (isImg) {
+    primaryKind = activeTab === "anim-audio" ? "gif" : "image";
+    previewVideoEl.classList.add("hidden");
+    previewImgEl.src = url;
+    previewImgEl.classList.remove("hidden");
+    if (activeTab === "anim-audio" && !audioFile) {
+      totalDuration = 4;
+      startSec = 0;
+      endSec = 4;
+      cursorSec = 0;
+      renderTimeline();
+    }
+  } else {
+    primaryKind = "video";
+    previewImgEl.classList.add("hidden");
+    previewVideoEl.src = url;
+    previewVideoEl.classList.remove("hidden");
+    previewVideoEl.onloadedmetadata = () => {
+      if (activeTab === "video" || !audioFile) {
+        totalDuration = Number(previewVideoEl.duration || 4);
+        startSec = 0;
+        endSec = Math.min(totalDuration, 10);
+        cursorSec = 0;
+        renderTimeline();
+      }
+    };
+  }
+});
+
+audioFileEl.addEventListener("change", async () => {
+  const f = audioFileEl.files && audioFileEl.files[0];
+  if (!f) return;
+  audioFile = f;
+  audioFileNameEl.textContent = `${f.name} (${(f.size / 1024).toFixed(0)} KB)`;
+  const url = URL.createObjectURL(f);
+  helperAudioEl.src = url;
+  helperAudioEl.onloadedmetadata = () => {
+    totalDuration = Number(helperAudioEl.duration || 4);
+    startSec = 0;
+    endSec = Math.min(totalDuration, 10);
+    cursorSec = 0;
+    renderTimeline();
+  };
+});
+
+// --- Timeline y controles de tramo ---
+function clampTimeline() {
+  if (totalDuration <= 0) {
+    startSec = 0;
+    endSec = 0;
+    cursorSec = 0;
+    return;
+  }
+  startSec = Math.max(0, Math.min(totalDuration - 0.2, startSec));
+  endSec = Math.max(startSec + 0.2, Math.min(totalDuration, endSec));
+  cursorSec = Math.max(0, Math.min(totalDuration, cursorSec));
+}
+
+function renderTimeline() {
+  clampTimeline();
+  const dur = Math.max(0.01, totalDuration);
+  const pStart = totalDuration > 0 ? (startSec / dur) * 100 : 0;
+  const pEnd = totalDuration > 0 ? (endSec / dur) * 100 : 0;
+  const pCursor = totalDuration > 0 ? (cursorSec / dur) * 100 : 0;
+
+  timelineRange.style.left = `${pStart}%`;
+  timelineRange.style.width = `${Math.max(0, pEnd - pStart)}%`;
+  handleStart.style.left = `${pStart}%`;
+  handleEnd.style.left = `${pEnd}%`;
+  timelineCursor.style.left = `${pCursor}%`;
+
+  totalDurLabel.textContent = `${totalDuration.toFixed(2)} s`;
+  cursorLabel.textContent = `cursor ${cursorSec.toFixed(2)} s`;
+  trimDurLabel.textContent = `duración ${(endSec - startSec).toFixed(2)} s`;
+  startInputEl.value = startSec.toFixed(2);
+  endInputEl.value = endSec.toFixed(2);
+}
+
+function seekPreview(sec) {
+  if (primaryKind === "video" && !previewVideoEl.classList.contains("hidden")) {
+    previewVideoEl.currentTime = Math.min(sec, Math.max(0, (previewVideoEl.duration || sec) - 0.01));
+  }
+  if (audioFile) {
+    helperAudioEl.currentTime = Math.min(sec, Math.max(0, (helperAudioEl.duration || sec) - 0.01));
+  }
+}
+
+function setupDrag(el, onMoveRatio) {
+  el.addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+    const move = (ev) => {
+      const rect = timelineTrack.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      onMoveRatio(ratio);
+      renderTimeline();
+    };
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+}
+
+setupDrag(handleStart, (r) => {
+  startSec = Math.min(endSec - 0.2, r * totalDuration);
+  cursorSec = startSec;
+  seekPreview(startSec);
+});
+
+setupDrag(handleEnd, (r) => {
+  endSec = Math.max(startSec + 0.2, r * totalDuration);
+  cursorSec = endSec;
+  seekPreview(endSec);
+});
+
+timelineTrack.addEventListener("mousedown", (e) => {
+  if (e.target === handleStart || e.target === handleEnd || totalDuration <= 0) return;
+  const move = (ev) => {
+    const rect = timelineTrack.getBoundingClientRect();
+    const r = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    cursorSec = r * totalDuration;
+    seekPreview(cursorSec);
+    renderTimeline();
+  };
+  move(e);
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+});
+
+startInputEl.addEventListener("change", () => {
+  startSec = Number(startInputEl.value) || 0;
+  seekPreview(startSec);
+  renderTimeline();
+});
+endInputEl.addEventListener("change", () => {
+  endSec = Number(endInputEl.value) || 0;
+  seekPreview(endSec);
+  renderTimeline();
+});
+startMinusBtn.addEventListener("click", () => { startSec -= 0.05; seekPreview(startSec); renderTimeline(); });
+startPlusBtn.addEventListener("click", () => { startSec += 0.05; seekPreview(startSec); renderTimeline(); });
+startToCursorBtn.addEventListener("click", () => { startSec = cursorSec; seekPreview(startSec); renderTimeline(); });
+
+endMinusBtn.addEventListener("click", () => { endSec -= 0.05; seekPreview(endSec); renderTimeline(); });
+endPlusBtn.addEventListener("click", () => { endSec += 0.05; seekPreview(endSec); renderTimeline(); });
+endToCursorBtn.addEventListener("click", () => { endSec = cursorSec; seekPreview(endSec); renderTimeline(); });
+
+function playSegment(fromSec, toSec) {
+  if (totalDuration <= 0) return;
+  clearTimeout(playStopTimer);
+  const durMs = Math.max(100, (toSec - fromSec) * 1000);
+  const audioEl = audioFile ? helperAudioEl : (primaryKind === "video" ? previewVideoEl : null);
+  if (primaryKind === "video" && !audioFile) {
+    previewVideoEl.muted = false;
+    previewVideoEl.currentTime = fromSec;
+    previewVideoEl.play().catch(() => {});
+  } else if (audioEl) {
+    if (primaryKind === "video") {
+      previewVideoEl.muted = true;
+      previewVideoEl.currentTime = 0;
+      previewVideoEl.play().catch(() => {});
+    }
+    audioEl.currentTime = fromSec;
+    audioEl.play().catch(() => {});
+  }
+  playStopTimer = setTimeout(() => {
+    previewVideoEl.pause();
+    helperAudioEl.pause();
+  }, durMs);
+}
+
+playTrimBtn.addEventListener("click", () => playSegment(startSec, endSec));
+playCursorBtn.addEventListener("click", () => playSegment(cursorSec, endSec));
+playEndBtn.addEventListener("click", () => playSegment(Math.max(startSec, endSec - 1.5), endSec));
+
+// --- Utilidades binarias Ogg/Opus + WebP EXIF ---
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let r = i << 24;
+    for (let j = 0; j < 8; j++) r = r & 0x80000000 ? ((r << 1) ^ 0x04c11db7) >>> 0 : (r << 1) >>> 0;
+    t[i] = r >>> 0;
+  }
+  return t;
+})();
+
+function oggCrc(buf) {
+  let c = 0;
+  for (let i = 0; i < buf.length; i++) c = ((c << 8) ^ CRC_TABLE[((c >>> 24) ^ buf[i]) & 0xff]) >>> 0;
+  return c >>> 0;
+}
+
+function concatBytes(parts) {
+  const len = parts.reduce((a, p) => a + p.length, 0);
+  const out = new Uint8Array(len);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+
+function makeOggPage(headerType, granule, serial, seq, packets) {
+  const lacing = [];
+  for (const p of packets) {
+    let len = p.length;
+    while (len >= 255) { lacing.push(255); len -= 255; }
+    lacing.push(len);
+  }
+  const dataLen = packets.reduce((a, p) => a + p.length, 0);
+  const page = new Uint8Array(27 + lacing.length + dataLen);
+  const dv = new DataView(page.buffer);
+  page.set(te.encode("OggS"), 0);
+  page[4] = 0;
+  page[5] = headerType;
+  dv.setBigInt64(6, BigInt(granule), true);
+  dv.setUint32(14, serial, true);
+  dv.setUint32(18, seq, true);
+  dv.setUint32(22, 0, true);
+  page[26] = lacing.length;
+  page.set(lacing, 27);
+  let o = 27 + lacing.length;
+  for (const p of packets) { page.set(p, o); o += p.length; }
+  dv.setUint32(22, oggCrc(page), true);
+  return page;
+}
+
+function buildOggOpus(packets, preSkip, totalSamples, channels) {
+  const serial = (Math.random() * 0xffffffff) >>> 0;
+  const head = new Uint8Array(19);
+  head.set(te.encode("OpusHead"), 0);
+  head[8] = 1;
+  head[9] = channels;
+  new DataView(head.buffer).setUint16(10, preSkip, true);
+  new DataView(head.buffer).setUint32(12, SAMPLE_RATE, true);
+
+  const vendor = te.encode("AudioStickersStudio");
+  const tags = new Uint8Array(8 + 4 + vendor.length + 4);
+  tags.set(te.encode("OpusTags"), 0);
+  new DataView(tags.buffer).setUint32(8, vendor.length, true);
+  tags.set(vendor, 12);
+
+  const pages = [makeOggPage(0x02, 0, serial, 0, [head]), makeOggPage(0x00, 0, serial, 1, [tags])];
+  const finalGranule = preSkip + totalSamples;
+  const PER_PAGE = 50;
+  let seq = 2;
+  for (let i = 0; i < packets.length; i += PER_PAGE) {
+    const group = packets.slice(i, i + PER_PAGE);
+    const last = i + PER_PAGE >= packets.length;
+    const granule = last ? finalGranule : Math.min(finalGranule, preSkip + (i + group.length) * 960);
+    pages.push(makeOggPage(last ? 0x04 : 0x00, granule, serial, seq++, group));
+  }
+  return concatBytes(pages);
+}
+
+async function encodeAudioOgg(file, start, dur, stereo) {
+  if (typeof AudioEncoder === "undefined") {
+    throw new Error("AudioEncoder (WebCodecs) no disponible en este navegador.");
+  }
+  const buf = await file.arrayBuffer();
+  const dctx = new OfflineAudioContext(1, SAMPLE_RATE, SAMPLE_RATE);
+  const decoded = await dctx.decodeAudioData(buf);
+  const chCount = stereo && decoded.numberOfChannels >= 2 ? 2 : 1;
+  const len = Math.max(1, Math.round(dur * SAMPLE_RATE));
+  const octx = new OfflineAudioContext(chCount, len, SAMPLE_RATE);
+  const src = octx.createBufferSource();
+  src.buffer = decoded;
+  src.connect(octx.destination);
+  src.start(0, start, dur);
+  const rendered = await octx.startRendering();
+  const chans = Array.from({ length: chCount }, (_, c) => rendered.getChannelData(c));
+  const bitrate = chCount === 2 ? 64000 : 32000;
+
+  const packets = [];
+  let preSkip = 312;
+  let encErr = null;
+  const encoder = new AudioEncoder({
+    output: (chunk, meta) => {
+      const out = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(out);
+      packets.push(out);
+      if (meta?.decoderConfig?.description) {
+        const desc = new Uint8Array(meta.decoderConfig.description);
+        if (desc.length >= 12) preSkip = new DataView(desc.buffer, desc.byteOffset, desc.byteLength).getUint16(10, true);
+      }
+    },
+    error: (e) => { encErr = e; },
+  });
+  encoder.configure({ codec: "opus", sampleRate: SAMPLE_RATE, numberOfChannels: chCount, bitrate });
+
+  const block = 960 * 50;
+  for (let i = 0; i < len; i += block) {
+    const n = Math.min(block, len - i);
+    const planar = new Float32Array(n * chCount);
+    for (let c = 0; c < chCount; c++) planar.set(chans[c].subarray(i, i + n), c * n);
+    const ad = new AudioData({
+      format: "f32-planar",
+      sampleRate: SAMPLE_RATE,
+      numberOfFrames: n,
+      numberOfChannels: chCount,
+      timestamp: Math.round((i / SAMPLE_RATE) * 1_000_000),
+      data: planar,
+    });
+    encoder.encode(ad);
+    ad.close();
+  }
+  await encoder.flush();
+  encoder.close();
+  if (encErr) throw encErr;
+
+  const oggBytes = buildOggOpus(packets, preSkip, len, chCount);
+  const digest = await crypto.subtle.digest("SHA-256", oggBytes);
+  let bin = "";
+  for (const b of new Uint8Array(digest)) bin += String.fromCharCode(b);
+  return { oggBytes, soundSha256: btoa(bin) };
+}
+
+function readChunks(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (o) => String.fromCharCode(bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]);
+  if (tag(0) !== "RIFF" || tag(8) !== "WEBP") throw new Error("WebP inválido.");
+  const chunks = [];
+  let i = 12;
+  while (i + 8 <= bytes.length) {
+    const fourcc = tag(i);
+    const size = dv.getUint32(i + 4, true);
+    chunks.push({ fourcc, data: bytes.subarray(i + 8, i + 8 + size) });
+    i += 8 + size + (size & 1);
+  }
+  return chunks;
+}
+
+function makeChunk(fourcc, data) {
+  const pad = data.length & 1;
+  const out = new Uint8Array(8 + data.length + pad);
+  out.set(te.encode(fourcc), 0);
+  new DataView(out.buffer).setUint32(4, data.length, true);
+  out.set(data, 8);
+  return out;
+}
+
+function u24(arr, off, v) {
+  arr[off] = v & 255;
+  arr[off + 1] = (v >> 8) & 255;
+  arr[off + 2] = (v >> 16) & 255;
+}
+
+async function buildWhatsappExif({ packName, publisher, soundSha256 }) {
+  const h = await crypto.subtle.digest("SHA-256", te.encode(`as|${packName}|${publisher}`));
+  const x = Array.from(new Uint8Array(h).subarray(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+  const meta = {
+    "sticker-pack-id": `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`,
+    "sticker-pack-name": packName.slice(0, 128),
+    "sticker-pack-publisher": publisher.slice(0, 128),
+    emojis: ["🔊"],
+    "sound-sha256": soundSha256,
+  };
+  const js = te.encode(JSON.stringify(meta));
+  const out = new Uint8Array(26 + js.length);
+  const dv = new DataView(out.buffer);
+  out.set([0x4d, 0x4d, 0x00, 0x2a], 0);
+  dv.setUint32(4, 8);
+  dv.setUint16(8, 1);
+  dv.setUint16(10, 0x5741);
+  dv.setUint16(12, 7);
+  dv.setUint32(14, js.length);
+  dv.setUint32(18, 26);
+  dv.setUint32(22, 0);
+  out.set(js, 26);
+  return out;
+}
+
+function buildAnimatedWebp(frames, exif, side) {
+  const anyAlpha = frames.some((f) => f.hasAlpha);
+  const vp8x = new Uint8Array(10);
+  vp8x[0] = 0x02 | (anyAlpha ? 0x10 : 0) | 0x08;
+  u24(vp8x, 4, side - 1);
+  u24(vp8x, 7, side - 1);
+  const anim = new Uint8Array(6);
+  const parts = [makeChunk("VP8X", vp8x), makeChunk("ANIM", anim)];
+  for (const f of frames) {
+    const hdr = new Uint8Array(16);
+    u24(hdr, 0, 0); u24(hdr, 3, 0);
+    u24(hdr, 6, side - 1); u24(hdr, 9, side - 1);
+    u24(hdr, 12, Math.max(8, f.durationMs));
+    hdr[15] = 0x02;
+    parts.push(makeChunk("ANMF", concatBytes([hdr, f.payload])));
+  }
+  parts.push(makeChunk("EXIF", exif));
+  const body = concatBytes(parts);
+  const riff = new Uint8Array(12);
+  riff.set(te.encode("RIFF"), 0);
+  new DataView(riff.buffer).setUint32(4, 4 + body.length, true);
+  riff.set(te.encode("WEBP"), 8);
+  return concatBytes([riff, body]);
+}
+
+function drawCroppedToCanvas(ctx, src, side) {
+  const vw = src.videoWidth || src.displayWidth || src.width;
+  const vh = src.videoHeight || src.displayHeight || src.height;
+  let sx = 0, sy = 0, sw = vw, sh = vh;
+  if (cropMode === "1:1") {
+    const min = Math.min(vw, vh);
+    sx = (vw - min) / 2;
+    sy = (vh - min) / 2;
+    sw = min;
+    sh = min;
+  }
+  ctx.clearRect(0, 0, side, side);
+  const s = fitMode === "crop" ? Math.max(side / sw, side / sh) : Math.min(side / sw, side / sh);
+  const w = sw * s, h = sh * s;
+  ctx.drawImage(src, sx, sy, sw, sh, (side - w) / 2, (side - h) / 2, w, h);
+}
+
+async function captureSourceBitmaps(start, dur, fps) {
+  const canvas = new OffscreenCanvas(512, 512);
+  const ctx = canvas.getContext("2d");
+
+  if (primaryKind === "image") {
+    const bmp = await createImageBitmap(primaryFile);
+    drawCroppedToCanvas(ctx, bmp, 512);
+    bmp.close();
+    const frameBmp = await createImageBitmap(canvas);
+    return [{ bmp: frameBmp, durationMs: Math.max(80, Math.round(dur * 1000)) }];
+  }
+
+  if (primaryKind === "gif" && typeof ImageDecoder !== "undefined") {
+    const type = primaryFile.type || "image/gif";
+    const dec = new ImageDecoder({ data: await primaryFile.arrayBuffer(), type });
+    await dec.completed;
+    await dec.tracks.ready;
+    const count = dec.tracks.selectedTrack ? dec.tracks.selectedTrack.frameCount : 1;
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const { image } = await dec.decode({ frameIndex: i });
+      drawCroppedToCanvas(ctx, image, 512);
+      const ms = image.duration ? Math.max(20, Math.round(image.duration / 1000)) : 80;
+      image.close();
+      out.push({ bmp: await createImageBitmap(canvas), durationMs: ms });
+    }
+    dec.close();
+    return out;
+  }
+
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.src = URL.createObjectURL(primaryFile);
+  await new Promise((resolve, reject) => {
+    v.onloadeddata = resolve;
+    v.onerror = () => reject(new Error("No se pudo abrir el video."));
+  });
+
+  const vStart = activeTab === "video" ? start : 0;
+  const vDur = activeTab === "video" ? dur : Math.min(dur, v.duration || dur);
+  const count = Math.max(1, Math.round(vDur * fps));
+  const frameDur = Math.max(8, Math.round((vDur * 1000) / count));
+  const maxT = Math.max(0, v.duration - 0.005);
+  const bitmaps = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      const t = Math.min(vStart + (i + 0.5) / fps, maxT);
+      await new Promise((r) => {
+        const to = setTimeout(r, 2000);
+        v.addEventListener("seeked", () => { clearTimeout(to); r(); }, { once: true });
+        v.currentTime = t;
+      });
+      drawCroppedToCanvas(ctx, v, 512);
+      bitmaps.push({ bmp: await createImageBitmap(canvas), durationMs: frameDur });
+    }
+    return bitmaps;
+  } finally {
+    URL.revokeObjectURL(v.src);
+  }
+}
+
+// --- Paso 3: Calcular matriz de opciones ---
+calcBtn.addEventListener("click", async () => {
+  if (!primaryFile) {
+    setStatus("Elige primero el archivo en el paso 1.", true);
+    return;
+  }
+  const dur = Math.max(0.2, endSec - startSec);
+  calcBtn.disabled = true;
+  setStatus("Analizando muestra de cuadros...");
+  try {
+    const bitmaps = await captureSourceBitmaps(startSec, dur, 10);
+    const sample = bitmaps.slice(0, Math.min(6, bitmaps.length));
+    const avgBytes = {};
+    for (const side of SIDES) {
+      const c = new OffscreenCanvas(side, side);
+      const ctx = c.getContext("2d");
+      let sumHigh = 0, sumLow = 0;
+      for (const item of sample) {
+        ctx.clearRect(0, 0, side, side);
+        ctx.drawImage(item.bmp, 0, 0, side, side);
+        sumHigh += (await c.convertToBlob({ type: "image/webp", quality: 0.7 })).size;
+        sumLow += (await c.convertToBlob({ type: "image/webp", quality: 0.25 })).size;
+      }
+      avgBytes[side] = { high: sumHigh / sample.length, low: sumLow / sample.length };
+    }
+    for (const b of bitmaps) b.bmp.close();
+
+    let best = null;
+    const table = document.createElement("table");
+    table.className = "matrix";
+    const thead = document.createElement("thead");
+    thead.innerHTML = `<tr><th>px \\ fps</th>${FPS_LIST.map((f) => `<th>${f}</th>`).join("")}</tr>`;
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const side of SIDES) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<th>${side}</th>`;
+      for (const fps of FPS_LIST) {
+        const frames = primaryKind === "image" ? 1 : Math.max(1, Math.round(dur * fps));
+        const estHigh = Math.round((avgBytes[side].high + 32) * frames + 400);
+        const estLow = Math.round((avgBytes[side].low + 32) * frames + 400);
+        const state = estHigh <= SAFE_WEBP_BYTES ? "ok" : estLow <= MAX_STICKER_BYTES ? "low" : "no";
+        if (!best && (state === "ok" || state === "low")) best = { side, fps, state };
+
+        const td = document.createElement("td");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `cell-btn ${state}`;
+        const kb = Math.round((state === "low" ? estLow : estHigh) / 1000);
+        const isRec = best && best.side === side && best.fps === fps;
+        btn.textContent = state === "no" ? "✕" : `${isRec ? "★ " : ""}${kb}K`;
+        btn.disabled = state === "no";
+        if (isRec) {
+          selectedSide = side;
+          selectedFps = fps;
+          btn.classList.add("selected");
+          selectedComboLabel.textContent = `Combinación: ${side} px · ${fps} fps (~${kb} KB)`;
+        }
+        btn.onclick = () => {
+          matrixWrap.querySelectorAll(".cell-btn").forEach((x) => x.classList.remove("selected"));
+          btn.classList.add("selected");
+          selectedSide = side;
+          selectedFps = fps;
+          selectedComboLabel.textContent = `Combinación elegida: ${side} px · ${fps} fps (~${kb} KB)`;
+        };
+        td.appendChild(btn);
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    matrixWrap.innerHTML = "";
+    matrixWrap.appendChild(table);
+    matrixWrap.classList.remove("hidden");
+    setStatus("Opciones calculadas. Puedes elegir otra celda o pulsar Crear sticker.");
+  } catch (err) {
+    setStatus(err && err.message ? err.message : String(err), true);
+  } finally {
+    calcBtn.disabled = false;
+  }
+});
+
+// --- Paso 4: Crear sticker + vista previa web ---
+async function encodeWebpUnderLimit(bitmaps, exif, startSide) {
+  const candidates = [
+    { side: startSide, q: 0.72 },
+    { side: startSide, q: 0.5 },
+    { side: startSide, q: 0.3 },
+    { side: 384, q: 0.5 },
+    { side: 320, q: 0.4 },
+    { side: 256, q: 0.3 },
+    { side: 192, q: 0.22 },
+  ];
+
+  const tc = new OffscreenCanvas(512, 512);
+  tc.getContext("2d").drawImage(bitmaps[0].bmp, 0, 0, 512, 512);
+  const thumbBlob = await tc.convertToBlob({ type: "image/webp", quality: 0.8 });
+
+  for (const preset of candidates) {
+    const c = new OffscreenCanvas(preset.side, preset.side);
+    const ctx = c.getContext("2d");
+    const frames = [];
+    for (const item of bitmaps) {
+      ctx.clearRect(0, 0, preset.side, preset.side);
+      ctx.drawImage(item.bmp, 0, 0, preset.side, preset.side);
+      const blob = await c.convertToBlob({ type: "image/webp", quality: preset.q });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const parts = readChunks(bytes).filter((ch) => ch.fourcc === "ALPH" || ch.fourcc === "VP8 " || ch.fourcc === "VP8L");
+      const payload = concatBytes(parts.map((ch) => makeChunk(ch.fourcc, ch.data)));
+      const hasAlpha = parts.some((ch) => ch.fourcc === "ALPH" || ch.fourcc === "VP8L");
+      frames.push({ payload, hasAlpha, durationMs: item.durationMs });
+    }
+    const webpBytes = buildAnimatedWebp(frames, exif, preset.side);
+    if (webpBytes.length <= MAX_STICKER_BYTES) {
+      return { webpBytes, side: preset.side, thumbBlob };
+    }
+  }
+  throw new Error("El sticker supera 1 MB. Acorta el tramo o baja los FPS.");
+}
+
+async function buildWebPreviewBlob(start, dur) {
+  if (activeTab === "video" && primaryFile.size <= 3_500_000 && start === 0 && dur >= (totalDuration || 0) - 0.25) {
+    return primaryFile;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  const stream = canvas.captureStream(20);
+
+  const aFile = audioFile || primaryFile;
+  const aEl = document.createElement("audio");
+  aEl.src = URL.createObjectURL(aFile);
+  await new Promise((r) => { aEl.onloadeddata = r; });
+  try {
+    const aStream = aEl.captureStream ? aEl.captureStream() : aEl.mozCaptureStream?.();
+    if (aStream) aStream.getAudioTracks().forEach((t) => stream.addTrack(t));
+  } catch {
+    // ignore if unsupported
+  }
+
+  let vEl = null;
+  if (primaryKind === "video") {
+    vEl = document.createElement("video");
+    vEl.muted = true;
+    vEl.playsInline = true;
+    vEl.src = URL.createObjectURL(primaryFile);
+    await new Promise((r) => { vEl.onloadeddata = r; });
+    vEl.currentTime = activeTab === "video" ? start : 0;
+    await new Promise((r) => { vEl.onseeked = r; });
+  }
+  const imgBmp = primaryKind !== "video" ? await createImageBitmap(primaryFile) : null;
+
+  const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus") ? "video/webm;codecs=vp8,opus" : "video/webm";
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 600_000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+  let raf = 0;
+  const draw = () => {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 512, 512);
+    if (vEl) drawCroppedToCanvas(ctx, vEl, 512);
+    else if (imgBmp) drawCroppedToCanvas(ctx, imgBmp, 512);
+    raf = requestAnimationFrame(draw);
+  };
+
+  const done = new Promise((resolve) => {
+    rec.onstop = () => {
+      cancelAnimationFrame(raf);
+      URL.revokeObjectURL(aEl.src);
+      if (vEl) URL.revokeObjectURL(vEl.src);
+      if (imgBmp) imgBmp.close();
+      resolve(new Blob(chunks, { type: "video/webm" }));
+    };
+  });
+
+  aEl.currentTime = start;
+  rec.start(200);
+  draw();
+  await aEl.play();
+  if (vEl) await vEl.play().catch(() => {});
+  await new Promise((r) => setTimeout(r, Math.round(dur * 1000)));
+  aEl.pause();
+  if (vEl) vEl.pause();
+  rec.stop();
+  return done;
+}
+
+createBtn.addEventListener("click", async () => {
+  if (!primaryFile) {
+    setStatus("Primero elige un video o imagen en el paso 1.", true);
+    return;
+  }
+  const aSource = audioFile || (activeTab === "video" ? primaryFile : null);
+  if (!aSource) {
+    setStatus("En esta pestaña también debes elegir un archivo de audio.", true);
+    return;
+  }
+  const title = (titleInputEl.value || "").trim();
+  if (!title) {
+    setStatus("Escribe un título para el sticker en el paso 4.", true);
+    return;
+  }
+
+  const dur = Math.min(10, Math.max(0.3, endSec - startSec));
+  createBtn.disabled = true;
+  outputBox.classList.add("hidden");
+  publishedBanner.classList.add("hidden");
+
+  try {
+    setStatus("1/3 Codificando audio Ogg/Opus...");
+    const { oggBytes, soundSha256 } = await encodeAudioOgg(aSource, startSec, dur, stereoCheckEl.checked);
+
+    setStatus("2/3 Codificando sticker WebP (< 1 MB)...");
+    const bitmaps = await captureSourceBitmaps(startSec, dur, selectedFps);
+    const exif = await buildWhatsappExif({
+      packName: "AudioStickers.lat",
+      publisher: "AudioStickers Admin",
+      soundSha256,
+    });
+    const { webpBytes, side, thumbBlob } = await encodeWebpUnderLimit(bitmaps, exif, selectedSide);
+    for (const b of bitmaps) b.bmp.close();
+
+    setStatus("3/3 Generando vista previa para la web...");
+    const previewBlob = await buildWebPreviewBlob(startSec, dur);
+
+    const webpBlob = new Blob([webpBytes], { type: "image/webp" });
+    const oggBlob = new Blob([oggBytes], { type: "audio/ogg" });
+
+    generatedBundle = {
+      title,
+      category: categorySelectEl.value,
+      tags: tagsInputEl.value,
+      isPremium: tierSelectEl.value === "vip",
+      priceCents: tierSelectEl.value === "vip" ? Math.round((Number(priceUsdEl.value) || 0) * 100) : 0,
+      checkoutUrl: (checkoutUrlEl.value || "").trim(),
+      durationSec: dur,
+      width: side,
+      height: side,
+      fps: selectedFps,
+      soundSha256,
+      webpBlob,
+      oggBlob,
+      thumbBlob,
+      previewBlob,
+    };
+
+    outWebpImg.src = URL.createObjectURL(webpBlob);
+    outOggAudio.src = URL.createObjectURL(oggBlob);
+    outStats.textContent = `WebP: ${Math.round(webpBlob.size / 1024)} KB (${side}×${side} px, ${selectedFps} fps) · Audio OGG: ${Math.round(oggBlob.size / 1024)} KB · Duración: ${dur.toFixed(2)}s · ${generatedBundle.isPremium ? "VIP" : "Gratis"}`;
+    outputBox.classList.remove("hidden");
+    setStatus("¡Sticker creado! Ya puedes guardarlo en tu PC o publicarlo directo en tu web.");
+  } catch (err) {
+    setStatus(err && err.message ? err.message : String(err), true);
+  } finally {
+    createBtn.disabled = false;
+  }
+});
+
+savePcBtn.addEventListener("click", () => {
+  if (!generatedBundle) return;
+  const slug = generatedBundle.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "sticker";
+  for (const [blob, ext] of [[generatedBundle.webpBlob, "webp"], [generatedBundle.oggBlob, "ogg"]]) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${slug}.${ext}`;
+    a.click();
+  }
+});
+
+publishBtn.addEventListener("click", async () => {
+  if (!generatedBundle) return;
+  saveCfg();
+  const base = (siteUrlEl.value || DEFAULT_SITE).trim().replace(/\/+$/, "");
+  const pwd = adminPwdEl.value || "";
+  if (!pwd) {
+    cfgPanel.classList.remove("hidden");
+    setStatus("Ingresa tu contraseña Admin (ADMIN_PASSWORD) arriba en Config Web / Clave.", true);
+    return;
+  }
+
+  publishBtn.disabled = true;
+  setStatus("Subiendo sticker a Supabase y publicando en tu web...");
+  try {
+    const form = new FormData();
+    form.append("title", generatedBundle.title);
+    form.append("category", generatedBundle.category);
+    form.append("tags", generatedBundle.tags);
+    form.append("is_premium", String(generatedBundle.isPremium));
+    form.append("price_cents", String(generatedBundle.priceCents));
+    form.append("checkout_url", generatedBundle.checkoutUrl);
+    form.append("duration_sec", String(generatedBundle.durationSec));
+    form.append("width", String(generatedBundle.width));
+    form.append("height", String(generatedBundle.height));
+    form.append("fps", String(generatedBundle.fps));
+    form.append("sound_sha256", generatedBundle.soundSha256);
+    form.append("sticker_webp", generatedBundle.webpBlob, "sticker.webp");
+    form.append("audio_ogg", generatedBundle.oggBlob, "audio.ogg");
+    form.append("thumb_webp", generatedBundle.thumbBlob, "thumb.webp");
+    form.append(
+      "preview_video",
+      generatedBundle.previewBlob,
+      (generatedBundle.previewBlob.type || "").includes("webm") ? "preview.webm" : "preview.mp4"
+    );
+
+    const res = await fetch(`${base}/api/admin/upload`, {
+      method: "POST",
+      headers: { "x-admin-password": pwd },
+      body: form,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
+
+    const url = `${base}${data.pageUrl}`;
+    publishedBanner.innerHTML = `¡Publicado en la web! <a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+    publishedBanner.classList.remove("hidden");
+    setStatus("¡Listo! Ya aparece publicado en tu página web.");
+  } catch (err) {
+    setStatus(err && err.message ? err.message : String(err), true);
+  } finally {
+    publishBtn.disabled = false;
+  }
+});

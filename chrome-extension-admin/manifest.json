@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "AudioStickers Studio (Admin)",
+  "version": "1.0.0",
+  "description": "Estudio profesional para crear stickers con sonido (Video, Imagen+Audio, GIF+Audio) y publicarlos directo en AudioStickers.lat.",
+  "icons": {
+    "128": "icons/icon-192.png"
+  },
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://*.vercel.app/*",
+    "http://localhost:3000/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Abrir AudioStickers Studio (Admin)",
+    "default_icon": {
+      "128": "icons/icon-192.png"
+    }
+  }
+}
