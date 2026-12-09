@@ -32,11 +32,11 @@ export default function ExtensionGuidePage() {
         <li className="rounded-2xl border border-white/10 bg-zinc-900/70 p-5 space-y-2">
           <span className="text-xs font-bold text-[#25D366]">PASO 2 · CONECTAR TU CUENTA DE GOOGLE</span>
           <p className="text-sm text-zinc-200">
-            Inicia sesión con Google en la web, ve a{" "}
+            Inicia sesión con Google desde tu web publicada en Vercel, ve a{" "}
             <Link href="/favoritos" className="underline font-semibold text-[#25D366]">
               Mis Favoritos
             </Link>{" "}
-            y pulsa el botón <strong>Conectar con Extensión Chrome</strong>.
+            y pulsa el botón <strong>Conectar con Extensión Chrome</strong> (la extensión detecta automáticamente el dominio de Vercel).
           </p>
         </li>
 

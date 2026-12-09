@@ -6,8 +6,9 @@ function corsHeaders(req: NextRequest) {
   const origin = req.headers.get("origin") || "";
   const allowed =
     origin.startsWith("chrome-extension://") ||
+    /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
     origin === "http://localhost:3000" ||
-    origin === (process.env.NEXT_PUBLIC_SITE_URL || "");
+    (Boolean(process.env.NEXT_PUBLIC_SITE_URL) && origin === process.env.NEXT_PUBLIC_SITE_URL);
 
   return {
     "Access-Control-Allow-Origin": allowed ? origin : "*",

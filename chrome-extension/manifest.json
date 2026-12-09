@@ -9,6 +9,7 @@
   "permissions": ["storage", "activeTab"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
+    "https://*.vercel.app/*",
     "http://localhost:3000/*",
     "https://*.supabase.co/*"
   ],
@@ -21,7 +22,7 @@
   },
   "content_scripts": [
     {
-      "matches": ["http://localhost:3000/*"],
+      "matches": ["https://*.vercel.app/*", "http://localhost:3000/*"],
       "js": ["sync-bridge.js"],
       "run_at": "document_idle"
     },

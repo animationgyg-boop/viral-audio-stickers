@@ -7,7 +7,9 @@ const emptyMsg = document.getElementById("empty-msg");
 const refreshBtn = document.getElementById("refresh-btn");
 const logoutBtn = document.getElementById("logout-btn");
 const openFavsBtn = document.getElementById("open-favs-btn");
+const siteUrlInput = document.getElementById("site-url-input");
 const previewAudio = document.getElementById("preview-audio");
+const DEFAULT_SITE_URL = "https://viral-audio-stickers.vercel.app";
 
 function showStatus(text, isError = false) {
   statusBar.textContent = text;
@@ -113,9 +115,18 @@ function renderFavorites(items) {
   }
 }
 
+async function getStoredSiteUrl() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(["as_site_url"], (res) => resolve(res.as_site_url || DEFAULT_SITE_URL));
+  });
+}
+
 async function loadFavorites() {
   hideStatus();
-  const auth = await getStoredAuth();
+  const [auth, savedSiteUrl] = await Promise.all([getStoredAuth(), getStoredSiteUrl()]);
+  if (siteUrlInput && !siteUrlInput.value) {
+    siteUrlInput.value = (auth && auth.apiBase) || savedSiteUrl;
+  }
   if (!auth || !auth.accessToken) {
     userLabel.textContent = "Cuenta no conectada";
     connectView.classList.remove("hidden");
@@ -130,7 +141,7 @@ async function loadFavorites() {
   logoutBtn.classList.remove("hidden");
 
   try {
-    const base = (auth.apiBase || "http://localhost:3000").replace(/\/+$/, "");
+    const base = (auth.apiBase || savedSiteUrl || DEFAULT_SITE_URL).replace(/\/+$/, "");
     const res = await fetch(`${base}/api/user/favorites`, {
       headers: { Authorization: `Bearer ${auth.accessToken}` },
     });
@@ -144,12 +155,14 @@ async function loadFavorites() {
     }
     renderFavorites(data.favorites || []);
   } catch (err) {
-    showStatus("No se pudo conectar con AudioStickers.lat (" + err.message + ")", true);
+    showStatus("No se pudo conectar con la web (" + err.message + ")", true);
   }
 }
 
 openFavsBtn.addEventListener("click", () => {
-  chrome.tabs.create({ url: "http://localhost:3000/favoritos" });
+  const base = ((siteUrlInput && siteUrlInput.value) || DEFAULT_SITE_URL).trim().replace(/\/+$/, "");
+  chrome.storage.local.set({ as_site_url: base });
+  chrome.tabs.create({ url: `${base}/favoritos` });
 });
 
 refreshBtn.addEventListener("click", loadFavorites);
