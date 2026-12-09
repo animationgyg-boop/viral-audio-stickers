@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Link from "next/link";
+import Script from "next/script";
 import { Volume2, Sparkles } from "lucide-react";
 import { AuthFavoritesProvider } from "@/components/AuthFavoritesProvider";
 import { NavbarAuth } from "@/components/NavbarAuth";
@@ -31,6 +32,7 @@ export default function RootLayout({
   return (
     <html lang="es" className="dark">
       <body className="min-h-screen flex flex-col antialiased selection:bg-[#25D366]/30 selection:text-white">
+        <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" />
         <AuthFavoritesProvider>
           <header className="sticky top-0 z-40 border-b border-white/10 bg-[#090b10]/85 backdrop-blur-md">
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3">

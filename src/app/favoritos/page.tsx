@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Heart, LogIn, Sparkles, Puzzle, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Heart, Sparkles, Puzzle, CheckCircle2 } from "lucide-react";
 import { supabase, type Sticker } from "@/lib/supabase";
 import { useAuthFavorites } from "@/components/AuthFavoritesProvider";
+import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { StickerCard } from "@/components/StickerCard";
 
 export default function FavoritosPage() {
-  const { user, loading, favoriteIds, authError, signInWithGoogle } = useAuthFavorites();
+  const { user, loading, favoriteIds, authError } = useAuthFavorites();
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [fetching, setFetching] = useState(false);
   const [extStatus, setExtStatus] = useState<"idle" | "synced" | "missing">("idle");
@@ -128,14 +129,7 @@ export default function FavoritosPage() {
           <p className="text-xs sm:text-sm text-zinc-400">
             Regístrate en un clic con Google para guardar tus stickers favoritos y sincronizarlos con la extensión de WhatsApp Web.
           </p>
-          <button
-            type="button"
-            onClick={signInWithGoogle}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-zinc-900 hover:bg-zinc-200 transition"
-          >
-            <LogIn className="h-4 w-4" />
-            Continuar con Google
-          </button>
+          <GoogleSignInButton />
         </div>
       ) : (
         <>
