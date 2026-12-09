@@ -26,6 +26,23 @@ export default function FavoritosPage() {
   }, []);
 
   useEffect(() => {
+    if (!user || !supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      const token = data.session?.access_token;
+      if (!token) return;
+      window.postMessage(
+        {
+          type: "AUDIOSTICKERS_AUTH_SYNC",
+          accessToken: token,
+          email: user.email || "",
+          apiBase: window.location.origin,
+        },
+        window.location.origin
+      );
+    });
+  }, [user]);
+
+  useEffect(() => {
     if (!user || !supabase) {
       setStickers([]);
       return;

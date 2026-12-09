@@ -6,7 +6,7 @@
   "icons": {
     "128": "icons/icon-192.png"
   },
-  "permissions": ["storage", "activeTab"],
+  "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [
     "https://web.whatsapp.com/*",
     "https://*.vercel.app/*",

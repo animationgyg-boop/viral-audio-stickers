@@ -27,6 +27,67 @@ async function getStoredAuth() {
   });
 }
 
+async function getStoredSiteUrl() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get(["as_site_url"], (res) => resolve(res.as_site_url || DEFAULT_SITE_URL));
+  });
+}
+
+async function saveStoredAuth(auth) {
+  return new Promise((resolve) => {
+    chrome.storage.local.set({ as_auth: auth }, resolve);
+  });
+}
+
+async function tryAutoSyncFromOpenTabs() {
+  try {
+    const tabs = await chrome.tabs.query({
+      url: ["https://*.vercel.app/*", "http://localhost:3000/*"],
+    });
+    for (const tab of tabs) {
+      if (!tab.id) continue;
+      try {
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          func: () => {
+            for (let i = 0; i < localStorage.length; i++) {
+              const k = localStorage.key(i);
+              if (!k || !/^sb-.*-auth-token$/i.test(k)) continue;
+              try {
+                const raw = localStorage.getItem(k);
+                if (!raw) continue;
+                const parsed = JSON.parse(raw);
+                const session = parsed?.currentSession || parsed?.session || parsed;
+                if (session?.access_token) {
+                  return {
+                    accessToken: session.access_token,
+                    email: session.user?.email || "",
+                    apiBase: window.location.origin,
+                    syncedAt: Date.now(),
+                  };
+                }
+              } catch {
+                // ignore malformed entry
+              }
+            }
+            return null;
+          },
+        });
+        const found = results && results[0] && results[0].result;
+        if (found && found.accessToken) {
+          await saveStoredAuth(found);
+          return found;
+        }
+      } catch {
+        // ignore tab script failure
+      }
+    }
+  } catch {
+    // ignore query failure
+  }
+  return null;
+}
+
 async function sendStickerToWhatsApp(sticker, mode, buttonEl) {
   hideStatus();
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -115,18 +176,18 @@ function renderFavorites(items) {
   }
 }
 
-async function getStoredSiteUrl() {
-  return new Promise((resolve) => {
-    chrome.storage.local.get(["as_site_url"], (res) => resolve(res.as_site_url || DEFAULT_SITE_URL));
-  });
-}
-
-async function loadFavorites() {
+async function loadFavorites(forceSync = false) {
   hideStatus();
-  const [auth, savedSiteUrl] = await Promise.all([getStoredAuth(), getStoredSiteUrl()]);
+  let [auth, savedSiteUrl] = await Promise.all([getStoredAuth(), getStoredSiteUrl()]);
+  if (!auth || !auth.accessToken || forceSync) {
+    const synced = await tryAutoSyncFromOpenTabs();
+    if (synced) auth = synced;
+  }
+
   if (siteUrlInput && !siteUrlInput.value) {
     siteUrlInput.value = (auth && auth.apiBase) || savedSiteUrl;
   }
+
   if (!auth || !auth.accessToken) {
     userLabel.textContent = "Cuenta no conectada";
     connectView.classList.remove("hidden");
@@ -142,9 +203,21 @@ async function loadFavorites() {
 
   try {
     const base = (auth.apiBase || savedSiteUrl || DEFAULT_SITE_URL).replace(/\/+$/, "");
-    const res = await fetch(`${base}/api/user/favorites`, {
+    let res = await fetch(`${base}/api/user/favorites`, {
       headers: { Authorization: `Bearer ${auth.accessToken}` },
     });
+
+    if (res.status === 401) {
+      const refreshed = await tryAutoSyncFromOpenTabs();
+      if (refreshed && refreshed.accessToken) {
+        auth = refreshed;
+        userLabel.textContent = auth.email || "Sesión activa";
+        res = await fetch(`${base}/api/user/favorites`, {
+          headers: { Authorization: `Bearer ${auth.accessToken}` },
+        });
+      }
+    }
+
     const data = await res.json();
     if (!res.ok) {
       showStatus(data.error || "Sesión expirada. Vuelve a conectar en /favoritos.", true);
@@ -165,10 +238,10 @@ openFavsBtn.addEventListener("click", () => {
   chrome.tabs.create({ url: `${base}/favoritos` });
 });
 
-refreshBtn.addEventListener("click", loadFavorites);
+refreshBtn.addEventListener("click", () => loadFavorites(true));
 
 logoutBtn.addEventListener("click", () => {
-  chrome.storage.local.remove(["as_auth"], loadFavorites);
+  chrome.storage.local.remove(["as_auth"], () => loadFavorites(false));
 });
 
-loadFavorites();
+loadFavorites(false);
