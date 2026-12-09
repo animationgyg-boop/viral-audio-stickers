@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <title>AudioStickers.lat</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <h1>AudioStickers.lat</h1>
+          <p id="user-label">Cuenta no conectada</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button id="refresh-btn" class="btn-icon" title="Sincronizar favoritos">↻</button>
+        <button id="logout-btn" class="btn-icon hidden" title="Desconectar">✕</button>
+      </div>
+    </header>
+
+    <div id="status-bar" class="status hidden"></div>
+
+    <main id="connect-view" class="card hidden">
+      <h2>Conecta tu cuenta de Google</h2>
+      <p>
+        Inicia sesión en AudioStickers.lat, guarda tus stickers favoritos con ❤️ y pulsa
+        <strong>Conectar con Extensión Chrome</strong>.
+      </p>
+      <button id="open-favs-btn" class="btn-primary">Abrir Mis Favoritos</button>
+    </main>
+
+    <main id="list-view" class="hidden">
+      <div id="favorites-list" class="grid"></div>
+      <p id="empty-msg" class="empty hidden">
+        Aún no tienes favoritos guardados. Toca ❤️ en cualquier sticker de la web.
+      </p>
+    </main>
+
+    <audio id="preview-audio"></audio>
+    <script src="popup.js"></script>
+  </body>
+</html>

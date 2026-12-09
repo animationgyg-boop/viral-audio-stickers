@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "AudioStickers.lat — Favoritos WhatsApp",
+  "version": "1.0.0",
+  "description": "Envía tus stickers con sonido favoritos (sincronizados con Google) al contacto que elijas en WhatsApp Web.",
+  "icons": {
+    "128": "icons/icon-192.png"
+  },
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "http://localhost:3000/*",
+    "https://*.supabase.co/*"
+  ],
+  "action": {
+    "default_title": "AudioStickers Favoritos",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icons/icon-192.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/*"],
+      "js": ["sync-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["wa-bridge.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["wa-sender.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}
