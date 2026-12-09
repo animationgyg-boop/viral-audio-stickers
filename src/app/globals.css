@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+:root {
+  --background: #090b10;
+  --foreground: #f3f5f8;
+}
+
+body {
+  background: radial-gradient(circle at top center, rgba(124, 58, 237, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 20%, rgba(37, 211, 102, 0.08), transparent 35%),
+    var(--background);
+  color: var(--foreground);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
