@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Creador Admin — AudioStickers.lat</title>
+    <link rel="stylesheet" href="creator.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="top">
+        <div>
+          <span class="badge">PANEL ADMIN · EXTENSIÓN</span>
+          <h1>Crear Sticker con Audio y Subir a la Web</h1>
+          <p class="sub">
+            Selecciona cualquier video con sonido, elige la categoría y si será <strong>Gratis</strong> o <strong>VIP (De paga)</strong>, guárdalo en tu PC o publícalo en un clic.
+          </p>
+        </div>
+      </header>
+
+      <section class="panel">
+        <h2>1. Conexión Admin con tu Web</h2>
+        <div class="grid-2">
+          <label>
+            <span>URL de tu web (Vercel o localhost)</span>
+            <input id="site-url" type="url" placeholder="https://viral-audio-stickers.vercel.app" />
+          </label>
+          <label>
+            <span>Contraseña Admin (ADMIN_PASSWORD)</span>
+            <input id="admin-password" type="password" placeholder="Tu clave de administrador" />
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>2. Video y Recorte</h2>
+        <div class="grid-2">
+          <label class="file-box">
+            <span>Elegir video con audio (MP4, WebM, MOV)</span>
+            <input id="video-input" type="file" accept="video/*" />
+          </label>
+          <div class="video-meta" id="video-info">Ningún video cargado todavía.</div>
+        </div>
+
+        <video id="source-video" controls class="video-player hidden"></video>
+
+        <div class="grid-4">
+          <label>
+            <span>Inicio (seg)</span>
+            <input id="start-sec" type="number" min="0" step="0.1" value="0" />
+          </label>
+          <label>
+            <span>Duración (seg, máx 10)</span>
+            <input id="duration-sec" type="number" min="0.5" max="10" step="0.1" value="4" />
+          </label>
+          <label>
+            <span>Recorte</span>
+            <select id="crop-mode">
+              <option value="square">Cuadrado 1:1 (recortado)</option>
+              <option value="fit">Ajustar completo</option>
+            </select>
+          </label>
+          <label>
+            <span>Fluidez (FPS)</span>
+            <select id="fps-select">
+              <option value="15" selected>15 fps (Recomendado)</option>
+              <option value="12">12 fps (Más liviano)</option>
+              <option value="20">20 fps (Más fluido)</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>3. Categoría, Precio y Metadatos</h2>
+        <div class="grid-3">
+          <label>
+            <span>Título del Sticker</span>
+            <input id="title-input" type="text" placeholder="Ej: Risa épica viral" />
+          </label>
+          <label>
+            <span>Categoría</span>
+            <select id="category-select">
+              <option value="viral">Virales</option>
+              <option value="memes">Memes</option>
+              <option value="risas">Risas</option>
+              <option value="anime">Anime</option>
+              <option value="gaming">Gaming</option>
+              <option value="futbol">Fútbol</option>
+              <option value="musica">Música</option>
+            </select>
+          </label>
+          <label>
+            <span>Etiquetas (separadas por coma)</span>
+            <input id="tags-input" type="text" placeholder="meme, viral, risa" />
+          </label>
+        </div>
+
+        <div class="grid-3">
+          <label>
+            <span>Modalidad</span>
+            <select id="tier-select">
+              <option value="free">Gratis (Free)</option>
+              <option value="vip">De paga (VIP)</option>
+            </select>
+          </label>
+          <label>
+            <span>Precio USD (solo si es VIP, ej: 1.99)</span>
+            <input id="price-usd" type="number" min="0" step="0.01" value="1.99" disabled />
+          </label>
+          <label>
+            <span>Enlace de pago (PayPal/Stripe, si es VIP)</span>
+            <input id="checkout-url" type="url" placeholder="https://paypal.me/..." disabled />
+          </label>
+        </div>
+
+        <div class="actions-row">
+          <button id="generate-btn" class="btn-primary" type="button">
+            Generar Sticker con Audio
+          </button>
+        </div>
+      </section>
+
+      <div id="status-box" class="status hidden"></div>
+
+      <section id="result-panel" class="panel hidden">
+        <h2>4. Vista Previa, Guardar y Publicar en la Web</h2>
+        <div class="result-grid">
+          <div class="preview-box">
+            <img id="webp-preview" alt="Vista previa sticker" />
+            <audio id="ogg-preview" controls></audio>
+          </div>
+          <div class="result-info">
+            <p id="stats-text"></p>
+            <div class="actions-col">
+              <button id="save-local-btn" class="btn-secondary" type="button">
+                Guardar en mi PC (.webp + .ogg)
+              </button>
+              <button id="publish-web-btn" class="btn-primary" type="button">
+                Subir y Publicar en la Página Web
+              </button>
+            </div>
+            <div id="published-link" class="published-link hidden"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script src="creator.js"></script>
+  </body>
+</html>

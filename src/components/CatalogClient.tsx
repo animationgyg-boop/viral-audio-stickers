@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Search, Volume2, Flame, Sparkles, Smartphone, MessageCircle, Crown } from "lucide-react";
+import { Search, Volume2, Flame, Sparkles, Heart, Puzzle, Crown } from "lucide-react";
 import { STICKER_CATEGORIES, type Sticker } from "@/lib/supabase";
 import { StickerCard } from "./StickerCard";
 
@@ -51,14 +51,14 @@ export function CatalogClient({
         <div className="max-w-2xl space-y-4">
           <div className="inline-flex items-center gap-2 rounded-full border border-[#25D366]/30 bg-[#25D366]/10 px-3 py-1 text-xs font-medium text-[#25D366]">
             <Flame className="h-3.5 w-3.5" />
-            Directo a tu celular · Sin apps ni extensiones
+            App PWA · Google Favoritos · WhatsApp Web
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white">
-            Stickers con audio virales, directo a tu{" "}
-            <span className="text-[#25D366]">WhatsApp</span>.
+            Stickers con audio virales, en tus{" "}
+            <span className="text-[#25D366]">Favoritos</span>.
           </h1>
           <p className="text-sm sm:text-base text-zinc-300 leading-relaxed">
-            Escucha el sticker aquí, toca <strong>Añadir a WhatsApp</strong> desde tu celular y guárdalo en tus favoritos en segundos. No necesitas crear nada ni instalar extensiones.
+            Escucha el catálogo por categorías, inicia sesión con Google para guardar tus favoritos ❤️ y envíalos al contacto que quieras desde la extensión en WhatsApp Web.
           </p>
 
           <div className="relative max-w-md pt-2">
@@ -160,32 +160,32 @@ export function CatalogClient({
         </div>
       </section>
 
-      {/* Guía rápida de envío móvil */}
+      {/* Guía rápida de Favoritos + Extensión */}
       <section
         id="como-usar"
         className="rounded-3xl border border-white/10 bg-zinc-900/50 p-6 space-y-4"
       >
         <div className="flex items-center gap-2 text-sm font-semibold text-[#25D366]">
-          <Smartphone className="h-4 w-4" />
-          Cómo tenerlos en tu WhatsApp desde el celular (3 pasos)
+          <Heart className="h-4 w-4 fill-current text-rose-400" />
+          Cómo guardar favoritos y enviarlos en WhatsApp (3 pasos)
         </div>
         <ol className="grid gap-4 text-sm text-zinc-300 sm:grid-cols-3">
           <li className="rounded-2xl border border-white/5 bg-black/40 p-4">
-            <span className="block text-xs font-bold text-[#25D366] mb-1">PASO 1 · ESCUCHA</span>
-            Toca <strong>Play</strong> sobre cualquier sticker de la galería para escuchar su audio real antes de guardarlo.
+            <span className="block text-xs font-bold text-[#25D366] mb-1">PASO 1 · REGÍSTRATE CON GOOGLE</span>
+            Entra con tu cuenta de Google en un clic para tener tu propia colección sincronizada.
           </li>
           <li className="rounded-2xl border border-white/5 bg-black/40 p-4">
-            <span className="block text-xs font-bold text-[#25D366] mb-1">PASO 2 · ABRE WHATSAPP</span>
-            Pulsa <strong>Añadir a WhatsApp</strong> (o <strong>Desbloquear</strong> si es VIP) para ir directo al mensaje en WhatsApp desde tu teléfono.
+            <span className="block text-xs font-bold text-[#25D366] mb-1">PASO 2 · GUARDA FAVORITOS</span>
+            Escucha los stickers y pulsa <strong>Guardar Favorito ❤️</strong> en los que más te gusten.
           </li>
           <li className="rounded-2xl border border-white/5 bg-black/40 p-4">
-            <span className="block text-xs font-bold text-[#25D366] mb-1">PASO 3 · GUARDA EN FAVORITOS</span>
-            Mantén presionado el sticker dentro de WhatsApp y selecciona <strong>Añadir a favoritos</strong> para enviarlo en cualquier chat.
+            <span className="block text-xs font-bold text-[#25D366] mb-1">PASO 3 · ENVÍA EN WHATSAPP WEB</span>
+            Conecta tus favoritos con la extensión de Chrome y elige exactamente a qué contacto mandarlos.
           </li>
         </ol>
         <div className="flex items-center gap-2 text-xs text-zinc-400">
-          <MessageCircle className="h-3.5 w-3.5 text-[#25D366]" />
-          No necesitas instalar aplicaciones externas ni extensiones en tu celular.
+          <Puzzle className="h-3.5 w-3.5 text-[#25D366]" />
+          Luego de recibirlos en tu chat, puedes marcarlos como favoritos también en tu celular.
         </div>
       </section>
     </div>

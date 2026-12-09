@@ -5,6 +5,7 @@ const listView = document.getElementById("list-view");
 const favList = document.getElementById("favorites-list");
 const emptyMsg = document.getElementById("empty-msg");
 const refreshBtn = document.getElementById("refresh-btn");
+const openCreatorBtn = document.getElementById("open-creator-btn");
 const logoutBtn = document.getElementById("logout-btn");
 const openFavsBtn = document.getElementById("open-favs-btn");
 const siteUrlInput = document.getElementById("site-url-input");
@@ -237,6 +238,12 @@ openFavsBtn.addEventListener("click", () => {
   chrome.storage.local.set({ as_site_url: base });
   chrome.tabs.create({ url: `${base}/favoritos` });
 });
+
+if (openCreatorBtn) {
+  openCreatorBtn.addEventListener("click", () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL("creator.html") });
+  });
+}
 
 refreshBtn.addEventListener("click", () => loadFavorites(true));
 
