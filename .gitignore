@@ -35,6 +35,8 @@ yarn-error.log*
 
 # generated sticker outputs
 /scripts/output/
+/.venv/
+/tmp-youtube/
 
 # typescript
 *.tsbuildinfo

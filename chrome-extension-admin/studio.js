@@ -35,6 +35,11 @@ const primaryFileNameEl = document.getElementById("primary-file-name");
 const sourceAudioRow = document.getElementById("source-audio-row");
 const audioFileEl = document.getElementById("audio-file");
 const audioFileNameEl = document.getElementById("audio-file-name");
+const youtubeRowEl = document.getElementById("youtube-row");
+const ytUrlInputEl = document.getElementById("yt-url-input");
+const ytAnalyzeBtn = document.getElementById("yt-analyze-btn");
+const ytStatusEl = document.getElementById("yt-status");
+const smartMomentsBarEl = document.getElementById("smart-moments-bar");
 
 const stageEl = document.getElementById("stage");
 const previewVideoEl = document.getElementById("preview-video");
@@ -358,6 +363,7 @@ tabs.forEach((btn) => {
     primaryFileEl.accept = info.accept;
     primaryFileNameEl.textContent = info.hint;
     sourceAudioRow.classList.toggle("hidden", !info.needAudioRow);
+    youtubeRowEl.classList.toggle("hidden", activeTab !== "video");
     resetSources();
   });
 });
@@ -374,6 +380,8 @@ function resetSources() {
   previewImgEl.classList.add("hidden");
   stageEmptyEl.classList.remove("hidden");
   cropOverlayEl.classList.add("hidden");
+  smartMomentsBarEl.classList.add("hidden");
+  ytStatusEl.classList.add("hidden");
   outputBox.classList.add("hidden");
   matrixWrap.classList.add("hidden");
   renderTimeline();
@@ -529,6 +537,17 @@ primaryFileEl.addEventListener("change", async () => {
 
   const isImg = /^image\//i.test(f.type);
   const url = URL.createObjectURL(f);
+  loadPrimaryMediaFile(f, url);
+});
+
+function loadPrimaryMediaFile(f, url, presetTrim = null) {
+  primaryFile = f;
+  primaryFileNameEl.textContent = `${f.name} (${(f.size / 1024).toFixed(0)} KB)`;
+  if (!titleInputEl.value) {
+    titleInputEl.value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+  }
+
+  const isImg = /^image\//i.test(f.type);
   stageEmptyEl.classList.add("hidden");
 
   if (isImg) {
@@ -561,12 +580,122 @@ primaryFileEl.addEventListener("change", async () => {
       renderCropOverlay();
       if (activeTab === "video" || !audioFile) {
         totalDuration = Number(previewVideoEl.duration || 4);
-        startSec = 0;
-        endSec = Math.min(totalDuration, 10);
-        cursorSec = 0;
+        if (presetTrim) {
+          startSec = Math.max(0, Math.min(totalDuration - 0.3, presetTrim.startSec));
+          endSec = Math.max(startSec + 0.3, Math.min(totalDuration, presetTrim.endSec));
+          cursorSec = startSec;
+        } else {
+          startSec = 0;
+          endSec = Math.min(totalDuration, 10);
+          cursorSec = 0;
+        }
+        seekPreview(startSec);
         renderTimeline();
       }
     };
+  }
+}
+
+function setYtStatus(msg, isError = false) {
+  ytStatusEl.textContent = msg;
+  ytStatusEl.classList.remove("hidden", "error");
+  if (isError) ytStatusEl.classList.add("error");
+}
+
+async function youtubeFetch(path, options = {}) {
+  const configuredBase = (siteUrlEl.value || DEFAULT_SITE).trim().replace(/\/+$/, "");
+  const bases = Array.from(new Set(["http://localhost:3000", configuredBase]));
+  let lastErr = null;
+  for (const base of bases) {
+    try {
+      const h = new Headers(options.headers || {});
+      if (googleToken) h.set("Authorization", `Bearer ${googleToken}`);
+      if (adminPwdEl.value) h.set("x-admin-password", adminPwdEl.value);
+      let res = await fetch(`${base}${path}`, { ...options, headers: h });
+      if (res.status === 401) {
+        const ok = await syncAdminSession(false);
+        if (ok) {
+          const h2 = new Headers(options.headers || {});
+          if (googleToken) h2.set("Authorization", `Bearer ${googleToken}`);
+          if (adminPwdEl.value) h2.set("x-admin-password", adminPwdEl.value);
+          res = await fetch(`${base}${path}`, { ...options, headers: h2 });
+        }
+      }
+      if (res.status === 501 && base !== "http://localhost:3000") continue;
+      return { res, base };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error("No se pudo conectar con http://localhost:3000 para descargar de YouTube.");
+}
+
+ytAnalyzeBtn.addEventListener("click", async () => {
+  const ytUrl = (ytUrlInputEl.value || "").trim();
+  if (!ytUrl) {
+    setYtStatus("Pega primero un enlace de YouTube o YouTube Shorts.", true);
+    return;
+  }
+
+  ytAnalyzeBtn.disabled = true;
+  smartMomentsBarEl.classList.add("hidden");
+  setYtStatus("Analizando YouTube (momentos virales, audio y categoría)...");
+
+  try {
+    const { res, base } = await youtubeFetch("/api/admin/youtube", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: ytUrl }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
+
+    setYtStatus("Descargando tramo optimizado al visor...");
+    const clipRes = await fetch(`${base}${data.clipUrl}`);
+    if (!clipRes.ok) throw new Error("No se pudo descargar el video temporal.");
+    const clipBlob = await clipRes.blob();
+    const mp4File = new File([clipBlob], `${data.suggestedTitle || "youtube"}.mp4`, { type: "video/mp4" });
+
+    titleInputEl.value = data.suggestedTitle || "";
+    renderCategories([data.suggestedCategory], data.suggestedCategory);
+    if (Array.isArray(data.suggestedTags)) {
+      tagsInputEl.value = data.suggestedTags.join(", ");
+    }
+
+    const moments = Array.isArray(data.moments) ? data.moments : [];
+    const firstMoment = moments[0] || { startSec: 0, endSec: 4 };
+
+    smartMomentsBarEl.innerHTML = "";
+    if (moments.length > 0) {
+      const label = document.createElement("span");
+      label.className = "muted";
+      label.textContent = "Momentos detectados:";
+      smartMomentsBarEl.appendChild(label);
+      moments.forEach((m, idx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `moment-pill ${idx === 0 ? "active" : ""}`;
+        b.textContent = `${m.label} (${m.startSec.toFixed(1)}s–${m.endSec.toFixed(1)}s)`;
+        b.onclick = () => {
+          smartMomentsBarEl.querySelectorAll(".moment-pill").forEach((x) => x.classList.remove("active"));
+          b.classList.add("active");
+          startSec = m.startSec;
+          endSec = m.endSec;
+          cursorSec = m.startSec;
+          seekPreview(startSec);
+          renderTimeline();
+        };
+        smartMomentsBarEl.appendChild(b);
+      });
+      smartMomentsBarEl.classList.remove("hidden");
+    }
+
+    loadPrimaryMediaFile(mp4File, URL.createObjectURL(mp4File), firstMoment);
+    setYtStatus(`¡Listo! Categoría sugerida: "${data.suggestedCategory}" · Tramo colocado en el mejor momento (${firstMoment.startSec.toFixed(1)}s–${firstMoment.endSec.toFixed(1)}s).`);
+  } catch (err) {
+    setYtStatus(err && err.message ? err.message : String(err), true);
+  } finally {
+    ytAnalyzeBtn.disabled = false;
   }
 });
 

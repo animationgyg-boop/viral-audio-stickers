@@ -9,7 +9,8 @@
     "lint": "next lint",
     "sticker:make": "node scripts/make_sticker.mjs",
     "sticker:upload": "node scripts/upload_to_supabase.mjs",
-    "sticker:publish": "node scripts/video_to_web.mjs"
+    "sticker:publish": "node scripts/video_to_web.mjs",
+    "sticker:youtube": "node scripts/youtube_to_sticker.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

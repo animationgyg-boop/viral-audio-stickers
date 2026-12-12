@@ -62,6 +62,12 @@
             <span id="primary-file-name" class="muted">Cualquier video con sonido.</span>
           </div>
 
+          <div id="youtube-row" class="youtube-row">
+            <input id="yt-url-input" type="url" placeholder="O pega un enlace de YouTube / Shorts (ej. https://youtu.be/...)" />
+            <button id="yt-analyze-btn" class="action-pill" type="button">✨ Analizar y Cargar de YouTube</button>
+          </div>
+          <div id="yt-status" class="status hidden"></div>
+
           <div id="source-audio-row" class="source-row hidden">
             <label class="upload-pill secondary">
               <span>Elegir audio...</span>
@@ -101,6 +107,9 @@
             </div>
             <span id="crop-info-label" class="muted hidden">Arrastra el recuadro verde o su esquina para encuadrar</span>
           </div>
+
+          <!-- Momentos virales detectados automáticamente de YouTube -->
+          <div id="smart-moments-bar" class="moments-bar hidden"></div>
 
           <!-- Barra de línea de tiempo con asas verdes arrastrables -->
           <div class="timeline-wrap">
