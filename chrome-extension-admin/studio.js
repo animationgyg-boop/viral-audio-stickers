@@ -46,9 +46,15 @@ const bulkPackPriceEl = document.getElementById("bulk-pack-price");
 const bulkStartBtn = document.getElementById("bulk-start-btn");
 const bulkStopBtn = document.getElementById("bulk-stop-btn");
 const bulkProgressLabelEl = document.getElementById("bulk-progress-label");
+const bulkApproveBarEl = document.getElementById("bulk-approve-bar");
+const bulkSelectAllBtn = document.getElementById("bulk-select-all-btn");
+const bulkUnselectAllBtn = document.getElementById("bulk-unselect-all-btn");
+const bulkApprovedCountEl = document.getElementById("bulk-approved-count");
+const bulkPublishApprovedBtn = document.getElementById("bulk-publish-approved-btn");
 const bulkStatusEl = document.getElementById("bulk-status");
 const bulkResultsEl = document.getElementById("bulk-results");
 let bulkCancelRequested = false;
+let bulkDrafts = [];
 
 const step1TitleEl = document.getElementById("step1-title");
 const primaryBtnLabelEl = document.getElementById("primary-btn-label");
@@ -1677,6 +1683,54 @@ function setBulkStatus(msg, isError = false) {
   if (isError) bulkStatusEl.classList.add("error");
 }
 
+function updateBulkApprovedCounter() {
+  const count = bulkDrafts.filter((d) => d.approved && !d.published).length;
+  bulkApprovedCountEl.textContent = `${count} aprobado(s) para publicar`;
+  bulkPublishApprovedBtn.disabled = count === 0;
+  bulkApproveBarEl.classList.toggle("hidden", bulkDrafts.length === 0);
+}
+
+function buildCategoryOptionsHtml(selectedId) {
+  const map = new Map(DEFAULT_CATEGORIES.map((c) => [c.id, c.label]));
+  for (const name of customCategories) {
+    const id = String(name || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-|-$/g, "");
+    if (id && !map.has(id)) map.set(id, String(name).trim());
+  }
+  if (selectedId && !map.has(selectedId)) map.set(selectedId, selectedId);
+  return Array.from(map.entries())
+    .map(([id, label]) => `<option value="${id}" ${id === selectedId ? "selected" : ""}>${label}</option>`)
+    .join("");
+}
+
+bulkSelectAllBtn.addEventListener("click", () => {
+  bulkDrafts.forEach((d) => {
+    if (!d.published) d.approved = true;
+  });
+  bulkResultsEl.querySelectorAll(".bulk-approve-cb").forEach((cb) => {
+    if (!cb.disabled) cb.checked = true;
+  });
+  bulkResultsEl.querySelectorAll(".bulk-card").forEach((card) => card.classList.add("approved"));
+  updateBulkApprovedCounter();
+});
+
+bulkUnselectAllBtn.addEventListener("click", () => {
+  bulkDrafts.forEach((d) => {
+    if (!d.published) d.approved = false;
+  });
+  bulkResultsEl.querySelectorAll(".bulk-approve-cb").forEach((cb) => {
+    if (!cb.disabled) cb.checked = false;
+  });
+  bulkResultsEl.querySelectorAll(".bulk-card").forEach((card) => {
+    if (!card.classList.contains("published")) card.classList.remove("approved");
+  });
+  updateBulkApprovedCounter();
+});
+
 bulkStartBtn.addEventListener("click", async () => {
   const urls = (bulkUrlsEl.value || "")
     .split(/\r?\n/)
@@ -1689,13 +1743,14 @@ bulkStartBtn.addEventListener("click", async () => {
   }
 
   bulkCancelRequested = false;
+  bulkDrafts = [];
   bulkStartBtn.disabled = true;
   bulkStopBtn.classList.remove("hidden");
   bulkStopBtn.disabled = false;
   bulkResultsEl.innerHTML = "";
-  setBulkStatus(`Procesando lote de ${urls.length} enlace(s)...`);
+  updateBulkApprovedCounter();
+  setBulkStatus(`Generando vistas previas de ${urls.length} enlace(s)...`);
 
-  const createdStickers = [];
   const isPremium = bulkTierEl.value === "vip";
   const priceCents = isPremium ? Math.round((Number(bulkPriceUsdEl.value) || 0) * 100) : 0;
   const checkoutUrl = (bulkCheckoutUrlEl.value || "").trim();
@@ -1708,16 +1763,17 @@ bulkStartBtn.addEventListener("click", async () => {
     const url = urls[i];
     bulkProgressLabelEl.textContent = `${i + 1} / ${urls.length}`;
 
-    const row = document.createElement("div");
-    row.className = "manage-row";
-    row.innerHTML = `<div class="manage-left"><div><div class="manage-title">⏳ Analizando y creando sticker...</div><div class="manage-sub">${url}</div></div></div>`;
-    bulkResultsEl.appendChild(row);
+    const card = document.createElement("div");
+    card.className = "bulk-card";
+    card.innerHTML = `<div class="manage-title">⏳ Descargando y creando vista previa...</div><div class="manage-sub">${url}</div>`;
+    bulkResultsEl.appendChild(card);
 
     try {
       const { res, base } = await youtubeFetch("/api/admin/import-url", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          mode: "preview",
           url,
           category,
           is_premium: isPremium,
@@ -1730,26 +1786,120 @@ bulkStartBtn.addEventListener("click", async () => {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
 
-      createdStickers.push(data.sticker);
-      const fullUrl = `${base}${data.pageUrl}`;
-      row.innerHTML = `
-        <div class="manage-left">
-          <img src="https://lxnxttzqgtmawkmfhdzj.supabase.co/storage/v1/object/public/stickers-media/${data.sticker.thumb_path}" alt="" />
-          <div>
-            <div class="manage-title">✅ ${data.sticker.title}</div>
-            <div class="manage-sub">${data.platform.toUpperCase()} · ${data.sticker.category} · ${data.detectedMoment?.label || ""} · <a href="${fullUrl}" target="_blank" style="color:#00a884">ver</a></div>
-          </div>
+      const draft = {
+        ...data,
+        base,
+        approved: true,
+        published: false,
+      };
+      bulkDrafts.push(draft);
+
+      card.classList.add("approved");
+      card.innerHTML = `
+        <video src="${base}${data.previewUrl}" poster="${base}${data.thumbUrl}" controls playsinline></video>
+        <input type="text" class="bulk-title-input" value="${String(data.title || "").replace(/"/g, "&quot;")}" />
+        <select class="bulk-cat-select">${buildCategoryOptionsHtml(data.category)}</select>
+        <div class="manage-sub">${data.platform.toUpperCase()} · ${data.detectedMoment?.label || ""} · ${Math.round((data.webpBytes || 0) / 1024)} KB</div>
+        <div class="bulk-card-foot">
+          <label class="check-row" style="font-size:12px;">
+            <input type="checkbox" class="bulk-approve-cb" checked />
+            <span>Aprobar</span>
+          </label>
+          <button type="button" class="btn-danger bulk-discard-btn">Descartar</button>
         </div>
+        <div class="manage-sub bulk-card-status"></div>
       `;
+
+      const titleEl = card.querySelector(".bulk-title-input");
+      const catEl = card.querySelector(".bulk-cat-select");
+      const cbEl = card.querySelector(".bulk-approve-cb");
+      const discardBtn = card.querySelector(".bulk-discard-btn");
+      draft._card = card;
+      draft._statusEl = card.querySelector(".bulk-card-status");
+
+      titleEl.addEventListener("input", () => { draft.title = titleEl.value; });
+      catEl.addEventListener("change", () => { draft.category = catEl.value; });
+      cbEl.addEventListener("change", () => {
+        draft.approved = cbEl.checked;
+        card.classList.toggle("approved", draft.approved);
+        updateBulkApprovedCounter();
+      });
+      discardBtn.addEventListener("click", () => {
+        bulkDrafts = bulkDrafts.filter((x) => x.draftId !== draft.draftId);
+        card.remove();
+        updateBulkApprovedCounter();
+      });
+
+      updateBulkApprovedCounter();
     } catch (err) {
-      row.innerHTML = `
-        <div class="manage-left">
-          <div>
-            <div class="manage-title" style="color:#fecdd3">❌ Falló este enlace</div>
-            <div class="manage-sub">${url} — ${err && err.message ? err.message : String(err)}</div>
-          </div>
-        </div>
+      card.innerHTML = `
+        <div class="manage-title" style="color:#fecdd3">❌ Falló este enlace</div>
+        <div class="manage-sub">${url}</div>
+        <div class="manage-sub">${err && err.message ? err.message : String(err)}</div>
       `;
+    }
+  }
+
+  setBulkStatus(
+    bulkCancelRequested
+      ? `Análisis detenido. Revisa las vistas previas y marca los que quieras publicar.`
+      : `Vistas previas listas. Reproduce con sonido, ajusta título/categoría y pulsa "✅ 2. Publicar Aprobados".`
+  );
+  bulkStartBtn.disabled = false;
+  bulkStopBtn.classList.add("hidden");
+  bulkProgressLabelEl.textContent = "Revisión lista";
+  updateBulkApprovedCounter();
+});
+
+bulkPublishApprovedBtn.addEventListener("click", async () => {
+  const toPublish = bulkDrafts.filter((d) => d.approved && !d.published);
+  if (toPublish.length === 0) {
+    setBulkStatus("Marca al menos un sticker como aprobado para publicar.", true);
+    return;
+  }
+
+  bulkPublishApprovedBtn.disabled = true;
+  bulkStartBtn.disabled = true;
+  setBulkStatus(`Publicando ${toPublish.length} sticker(s) aprobados...`);
+
+  const createdStickers = [];
+  for (let i = 0; i < toPublish.length; i++) {
+    const d = toPublish[i];
+    bulkProgressLabelEl.textContent = `Publicando ${i + 1} / ${toPublish.length}`;
+    if (d._statusEl) d._statusEl.textContent = "⏳ Subiendo a la web...";
+    try {
+      const { res, base } = await youtubeFetch("/api/admin/import-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "approve",
+          draftId: d.draftId,
+          title: d.title,
+          category: d.category,
+          tags: d.tags,
+          is_premium: d.isPremium,
+          price_cents: d.priceCents,
+          checkout_url: d.checkoutUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
+
+      d.published = true;
+      createdStickers.push(data.sticker);
+      if (d._card) {
+        d._card.classList.add("published");
+        const cb = d._card.querySelector(".bulk-approve-cb");
+        if (cb) cb.disabled = true;
+      }
+      const fullUrl = `${base}${data.pageUrl}`;
+      if (d._statusEl) {
+        d._statusEl.innerHTML = `✅ Publicado · <a href="${fullUrl}" target="_blank" style="color:#00e6ac">ver en web</a>`;
+      }
+    } catch (err) {
+      if (d._statusEl) {
+        d._statusEl.textContent = `❌ ${err && err.message ? err.message : String(err)}`;
+      }
     }
   }
 
@@ -1763,29 +1913,25 @@ bulkStartBtn.addEventListener("click", async () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: packName,
-          description: `${createdStickers.length} stickers con audio importados`,
+          description: `${createdStickers.length} stickers con audio aprobados`,
           is_premium: packVip,
           price_cents: packPrice,
           sticker_ids: createdStickers.map((s) => s.id),
         }),
       });
       if (pkRes.ok) {
-        setBulkStatus(`¡Lote terminado! ${createdStickers.length} sticker(s) publicados y agrupados en el pack "${packName}".`);
+        setBulkStatus(`¡Listo! Se publicaron ${createdStickers.length} sticker(s) aprobados y se creó el pack "${packName}".`);
       } else {
-        setBulkStatus(`Se crearon ${createdStickers.length} sticker(s), pero falló crear el pack.`);
+        setBulkStatus(`Se publicaron ${createdStickers.length} sticker(s), pero falló crear el pack.`);
       }
     } catch {
-      setBulkStatus(`Se crearon ${createdStickers.length} sticker(s), pero no se pudo crear el pack.`);
+      setBulkStatus(`Se publicaron ${createdStickers.length} sticker(s), pero no se pudo crear el pack.`);
     }
   } else {
-    setBulkStatus(
-      bulkCancelRequested
-        ? `Lote detenido. Se publicaron ${createdStickers.length} de ${urls.length}.`
-        : `¡Lote completado! ${createdStickers.length} de ${urls.length} sticker(s) publicados.`
-    );
+    setBulkStatus(`¡Listo! Se publicaron ${createdStickers.length} de ${toPublish.length} sticker(s) aprobados.`);
   }
 
   bulkStartBtn.disabled = false;
-  bulkStopBtn.classList.add("hidden");
-  bulkProgressLabelEl.textContent = "Finalizado";
+  bulkProgressLabelEl.textContent = "Publicado";
+  updateBulkApprovedCounter();
 });

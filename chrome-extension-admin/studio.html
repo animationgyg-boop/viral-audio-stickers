@@ -340,14 +340,23 @@
 
           <div class="play-row">
             <div class="play-btns">
-              <button id="bulk-start-btn" class="upload-pill" type="button">⚡ Procesar y Publicar Todos</button>
-              <button id="bulk-stop-btn" class="btn-danger hidden" type="button">Detener lote</button>
+              <button id="bulk-start-btn" class="upload-pill" type="button">🔍 1. Generar Vistas Previas</button>
+              <button id="bulk-stop-btn" class="btn-danger hidden" type="button">Detener</button>
             </div>
-            <span id="bulk-progress-label" class="muted">Listo para procesar</span>
+            <span id="bulk-progress-label" class="muted">Listo para analizar</span>
+          </div>
+
+          <div id="bulk-approve-bar" class="bulk-approve-bar hidden">
+            <div class="play-btns">
+              <button id="bulk-select-all-btn" class="ctrl-btn" type="button">☑ Aprobar todos</button>
+              <button id="bulk-unselect-all-btn" class="ctrl-btn" type="button">☐ Desmarcar todos</button>
+              <span id="bulk-approved-count" class="muted">0 aprobado(s)</span>
+            </div>
+            <button id="bulk-publish-approved-btn" class="upload-pill" type="button">✅ 2. Publicar Aprobados</button>
           </div>
 
           <div id="bulk-status" class="status hidden"></div>
-          <div id="bulk-results" class="manage-list"></div>
+          <div id="bulk-results" class="bulk-grid"></div>
         </section>
       </div>
 
