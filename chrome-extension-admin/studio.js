@@ -1795,23 +1795,40 @@ bulkStartBtn.addEventListener("click", async () => {
       bulkDrafts.push(draft);
 
       card.classList.add("approved");
+      const startVal = Number(data.detectedMoment?.startSec || 0).toFixed(1);
+      const durVal = Number(data.durationSec || 4).toFixed(1);
+      const maxClip = Number(data.clipDuration || 45).toFixed(1);
       card.innerHTML = `
-        <video src="${base}${data.previewUrl}" poster="${base}${data.thumbUrl}" controls playsinline></video>
+        <video class="bulk-video" src="${base}${data.previewUrl}" poster="${base}${data.thumbUrl}" controls playsinline></video>
         <input type="text" class="bulk-title-input" value="${String(data.title || "").replace(/"/g, "&quot;")}" />
         <select class="bulk-cat-select">${buildCategoryOptionsHtml(data.category)}</select>
-        <div class="manage-sub">${data.platform.toUpperCase()} · ${data.detectedMoment?.label || ""} · ${Math.round((data.webpBytes || 0) / 1024)} KB</div>
+        <div class="manage-sub bulk-meta-line">${data.platform.toUpperCase()} · ${data.detectedMoment?.label || ""} · ${Math.round((data.webpBytes || 0) / 1024)} KB</div>
+        <div class="bulk-retrim-row">
+          <label>Inicio (s)<input type="number" class="bulk-start-in" min="0" max="${maxClip}" step="0.2" value="${startVal}" /></label>
+          <label>Duración (s)<input type="number" class="bulk-dur-in" min="0.4" max="8" step="0.2" value="${durVal}" /></label>
+          <button type="button" class="ctrl-btn bulk-retrim-btn" title="Acortar o mover tramo">✂ Re-cortar</button>
+        </div>
         <div class="bulk-card-foot">
           <label class="check-row" style="font-size:12px;">
             <input type="checkbox" class="bulk-approve-cb" checked />
             <span>Aprobar</span>
           </label>
-          <button type="button" class="btn-danger bulk-discard-btn">Descartar</button>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="ctrl-btn bulk-studio-btn" title="Abrir en el editor completo con asas y recuadro 1:1">🎛 Editar</button>
+            <button type="button" class="btn-danger bulk-discard-btn">Descartar</button>
+          </div>
         </div>
         <div class="manage-sub bulk-card-status"></div>
       `;
 
+      const videoEl = card.querySelector(".bulk-video");
       const titleEl = card.querySelector(".bulk-title-input");
       const catEl = card.querySelector(".bulk-cat-select");
+      const metaLineEl = card.querySelector(".bulk-meta-line");
+      const startInEl = card.querySelector(".bulk-start-in");
+      const durInEl = card.querySelector(".bulk-dur-in");
+      const retrimBtn = card.querySelector(".bulk-retrim-btn");
+      const studioBtn = card.querySelector(".bulk-studio-btn");
       const cbEl = card.querySelector(".bulk-approve-cb");
       const discardBtn = card.querySelector(".bulk-discard-btn");
       draft._card = card;
@@ -1824,6 +1841,77 @@ bulkStartBtn.addEventListener("click", async () => {
         card.classList.toggle("approved", draft.approved);
         updateBulkApprovedCounter();
       });
+
+      retrimBtn.addEventListener("click", async () => {
+        retrimBtn.disabled = true;
+        draft._statusEl.textContent = "⏳ Re-cortando...";
+        try {
+          const { res: rRes, base: rBase } = await youtubeFetch("/api/admin/import-url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mode: "retrim",
+              draftId: draft.draftId,
+              startSec: Number(startInEl.value) || 0,
+              duration: Number(durInEl.value) || 3,
+              crop,
+            }),
+          });
+          const rData = await rRes.json();
+          if (!rRes.ok) throw new Error(rData.error || `Error HTTP ${rRes.status}`);
+          videoEl.src = `${rBase}${rData.previewUrl}`;
+          videoEl.poster = `${rBase}${rData.thumbUrl}`;
+          videoEl.load();
+          metaLineEl.textContent = `${draft.platform.toUpperCase()} · ${rData.detectedMoment?.label || ""} (${rData.durationSec}s) · ${Math.round((rData.webpBytes || 0) / 1024)} KB`;
+          draft._statusEl.textContent = "✅ Tramo actualizado";
+        } catch (err) {
+          draft._statusEl.textContent = `❌ ${err && err.message ? err.message : String(err)}`;
+        } finally {
+          retrimBtn.disabled = false;
+        }
+      });
+
+      studioBtn.addEventListener("click", async () => {
+        studioBtn.disabled = true;
+        draft._statusEl.textContent = "⏳ Abriendo en editor Studio...";
+        try {
+          const srcRes = await fetch(`${base}/api/admin/import-url?draft=${draft.draftId}&file=source.mp4`);
+          if (!srcRes.ok) throw new Error("No se pudo cargar el video fuente.");
+          const srcBlob = await srcRes.blob();
+          const mp4File = new File([srcBlob], `${draft.title || "clip"}.mp4`, { type: "video/mp4" });
+
+          tabs.forEach((b) => b.classList.remove("active"));
+          const videoTabBtn = Array.from(tabs).find((b) => b.dataset.tab === "video");
+          if (videoTabBtn) videoTabBtn.classList.add("active");
+          activeTab = "video";
+          tabDescEl.textContent = TAB_INFO.video.desc;
+          bulkView.classList.add("hidden");
+          manageView.classList.add("hidden");
+          creatorView.classList.remove("hidden");
+          sourceAudioRow.classList.add("hidden");
+          youtubeRowEl.classList.remove("hidden");
+
+          titleInputEl.value = draft.title || "";
+          renderCategories([draft.category], draft.category);
+          tagsInputEl.value = Array.isArray(draft.tags) ? draft.tags.join(", ") : "";
+          tierSelectEl.value = draft.isPremium ? "vip" : "free";
+          priceUsdEl.disabled = !draft.isPremium;
+          checkoutUrlEl.disabled = !draft.isPremium;
+
+          const sSec = Number(startInEl.value) || 0;
+          const dSec = Number(durInEl.value) || 4;
+          loadPrimaryMediaFile(mp4File, URL.createObjectURL(mp4File), {
+            startSec: sSec,
+            endSec: sSec + dSec,
+          });
+          setStatus(`Cargado "${draft.title}" en el editor completo para ajustar asas, duración y recuadro 1:1.`);
+        } catch (err) {
+          draft._statusEl.textContent = `❌ ${err && err.message ? err.message : String(err)}`;
+        } finally {
+          studioBtn.disabled = false;
+        }
+      });
+
       discardBtn.addEventListener("click", () => {
         bulkDrafts = bulkDrafts.filter((x) => x.draftId !== draft.draftId);
         card.remove();

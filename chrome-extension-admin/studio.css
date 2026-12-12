@@ -848,8 +848,34 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
   padding-top: 4px;
+}
+
+.bulk-retrim-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 5px;
+  align-items: end;
+}
+
+.bulk-retrim-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10px;
+  color: #8696a0;
+}
+
+.bulk-retrim-row input {
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid #2a3942;
+  background: #111b21;
+  color: #fff;
+  padding: 4px 6px;
+  font-size: 11px;
 }
 
 .hidden {

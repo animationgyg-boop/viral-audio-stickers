@@ -20,6 +20,7 @@ const ALLOWED_DRAFT_FILES: Record<string, string> = {
   "thumb.webp": "image/webp",
   "sticker.webp": "image/webp",
   "audio.ogg": "audio/ogg",
+  "source.mp4": "video/mp4",
 };
 
 function findYtDlpBinary(): string | null {
@@ -90,8 +91,8 @@ export async function GET(req: NextRequest) {
   }
 
   const draft = JSON.parse(fs.readFileSync(draftMetaPath, "utf8"));
-  const filePath = path.join(draft.outDir, fileName);
-  if (!fs.existsSync(filePath)) {
+  const filePath = fileName === "source.mp4" ? draft.sourcePath : path.join(draft.outDir, fileName);
+  if (!filePath || !fs.existsSync(filePath)) {
     return NextResponse.json({ error: "Archivo de vista previa no encontrado." }, { status: 404, headers });
   }
 
@@ -260,6 +261,86 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // --- MODO RETRIM: acortar / re-recortar un borrador existente sin volver a descargar ---
+  if (mode === "retrim") {
+    const draftId = String(body.draftId || "");
+    if (!/^[a-f0-9]{8,24}$/i.test(draftId)) {
+      return NextResponse.json({ error: "draftId inválido." }, { status: 400, headers });
+    }
+    const draftDir = path.join(TMP_DIR, `draft_${draftId}`);
+    const draftMetaPath = path.join(draftDir, "draft.json");
+    if (!fs.existsSync(draftMetaPath)) {
+      return NextResponse.json({ error: "El borrador expiró o no existe." }, { status: 404, headers });
+    }
+
+    try {
+      const draft = JSON.parse(fs.readFileSync(draftMetaPath, "utf8"));
+      if (!draft.sourcePath || !fs.existsSync(draft.sourcePath)) {
+        return NextResponse.json({ error: "Video fuente del borrador no disponible." }, { status: 404, headers });
+      }
+
+      const maxDur = Number(draft.clipDuration || 45);
+      const nextStart = Math.max(0, Math.min(maxDur - 0.3, Number(body.startSec ?? 0)));
+      const nextDur = Math.min(8, Math.max(0.4, Math.min(maxDur - nextStart, Number(body.duration ?? 3))));
+      const nextCrop = body.crop === "fit" ? "fit" : body.crop === "square" ? "square" : (draft.cropMode || "square");
+
+      const makeScript = path.join(process.cwd(), "scripts", "make_sticker.mjs");
+      const outRoot = path.join(draftDir, `out_${Date.now()}`);
+      const makeOut = execFileSync(
+        process.execPath,
+        [
+          makeScript,
+          "--input",
+          draft.sourcePath,
+          "--start",
+          String(nextStart),
+          "--duration",
+          String(nextDur),
+          "--title",
+          String(draft.title || "Sticker Viral"),
+          "--tags",
+          Array.isArray(draft.tags) ? draft.tags.join(",") : "viral",
+          "--crop",
+          nextCrop,
+          "--out",
+          outRoot,
+        ],
+        { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }
+      );
+
+      const parsed = JSON.parse(makeOut);
+      draft.outDir = parsed.output_dir;
+      draft.metaInfo = parsed.metadata;
+      draft.cropMode = nextCrop;
+      draft.detectedMoment = {
+        label: "✂ Ajustado",
+        startSec: Number(nextStart.toFixed(2)),
+        durationSec: Number(nextDur.toFixed(2)),
+      };
+      fs.writeFileSync(draftMetaPath, JSON.stringify(draft, null, 2), "utf8");
+
+      const bust = Date.now();
+      return NextResponse.json(
+        {
+          ok: true,
+          draftId,
+          durationSec: parsed.metadata.duration_sec,
+          webpBytes: parsed.metadata.webp_bytes,
+          oggBytes: parsed.metadata.ogg_bytes,
+          detectedMoment: draft.detectedMoment,
+          previewUrl: `/api/admin/import-url?draft=${draftId}&file=preview.mp4&v=${bust}`,
+          thumbUrl: `/api/admin/import-url?draft=${draftId}&file=thumb.webp&v=${bust}`,
+        },
+        { headers }
+      );
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : String(err) },
+        { status: 500, headers }
+      );
+    }
+  }
+
   // --- MODO PREVIEW o PUBLISH: descargar de TikTok/YouTube y generar sticker ---
   const ytDlpBin = findYtDlpBinary();
   if (!ytDlpBin) {
@@ -415,11 +496,6 @@ export async function POST(req: NextRequest) {
     const outDir = parsed.output_dir;
 
     if (mode === "preview") {
-      try {
-        fs.unlinkSync(videoPath);
-      } catch {
-        // ignore
-      }
       const draftData = {
         draftId,
         platform,
@@ -429,6 +505,9 @@ export async function POST(req: NextRequest) {
         isPremium,
         priceCents,
         checkoutUrl,
+        sourcePath: videoPath,
+        clipDuration: Number(clipDuration.toFixed(2)),
+        cropMode,
         outDir,
         metaInfo,
         detectedMoment: { label: momentLabel, startSec: chosenStart, durationSec: chosenDur },
@@ -446,6 +525,7 @@ export async function POST(req: NextRequest) {
           isPremium,
           priceCents,
           checkoutUrl,
+          clipDuration: draftData.clipDuration,
           durationSec: metaInfo.duration_sec,
           webpBytes: metaInfo.webp_bytes,
           oggBytes: metaInfo.ogg_bytes,
