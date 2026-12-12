@@ -37,6 +37,7 @@ yarn-error.log*
 /scripts/output/
 /.venv/
 /tmp-youtube/
+/youtube-cookies.txt
 
 # typescript
 *.tsbuildinfo

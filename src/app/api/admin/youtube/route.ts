@@ -30,6 +30,11 @@ function findYtDlpBinary(): string | null {
   }
 }
 
+function findCookiesFile(): string | null {
+  const p = path.join(process.cwd(), "youtube-cookies.txt");
+  return fs.existsSync(p) ? p : null;
+}
+
 function cleanupOldTempClips() {
   if (!fs.existsSync(TMP_DIR)) return;
   const cutoff = Date.now() - 20 * 60 * 1000;
@@ -101,10 +106,12 @@ export async function POST(req: NextRequest) {
 
     cleanupOldTempClips();
     fs.mkdirSync(TMP_DIR, { recursive: true });
+    const cookiesPath = findCookiesFile();
+    const cookieArgs = cookiesPath ? ["--cookies", cookiesPath] : [];
 
     const rawInfo = execFileSync(
       ytDlpBin,
-      ["--dump-single-json", "--no-playlist", "--no-warnings", url],
+      [...cookieArgs, "--dump-single-json", "--no-playlist", "--no-warnings", url],
       { encoding: "utf8", maxBuffer: 12 * 1024 * 1024 }
     );
     const meta = JSON.parse(rawInfo);
@@ -134,6 +141,7 @@ export async function POST(req: NextRequest) {
     const outPath = path.join(TMP_DIR, `${clipId}.mp4`);
 
     const dlArgs = [
+      ...cookieArgs,
       "--no-playlist",
       "--no-warnings",
       "-f",
@@ -227,8 +235,18 @@ export async function POST(req: NextRequest) {
       { headers }
     );
   } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (/confirm you.*not a bot|Sign in to confirm/i.test(rawMsg)) {
+      return NextResponse.json(
+        {
+          error:
+            "YouTube pidió verificación anti-bot para descargar desde esta IP. Coloca tu archivo youtube-cookies.txt (exportado de tu sesión de YouTube) en la carpeta del proyecto o carga el video directamente con 'Elegir video...'.",
+        },
+        { status: 422, headers }
+      );
+    }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : String(err) },
+      { error: rawMsg },
       { status: 500, headers }
     );
   }
