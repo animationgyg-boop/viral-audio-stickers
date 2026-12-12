@@ -39,6 +39,7 @@
         <button class="tab active" data-tab="video" type="button">Video</button>
         <button class="tab" data-tab="image-audio" type="button">Imagen + audio</button>
         <button class="tab" data-tab="anim-audio" type="button">Video o GIF + audio</button>
+        <button class="tab" data-tab="bulk" type="button">⚡ Carga Masiva (TikTok / YT)</button>
         <button class="tab" data-tab="manage" type="button">Mis Stickers y Packs</button>
       </nav>
       <p id="tab-desc" class="tab-desc">
@@ -261,6 +262,92 @@
               <div id="published-banner" class="published-banner hidden"></div>
             </div>
           </div>
+        </section>
+      </div>
+
+      <!-- VISTA CARGA MASIVA TIKTOK / YOUTUBE -->
+      <div id="bulk-view" class="view-stack hidden">
+        <section class="card">
+          <div class="step-head">
+            <span class="step-num">⚡</span>
+            <h2>Importar múltiples enlaces de TikTok y YouTube</h2>
+          </div>
+
+          <label class="field">
+            <span>Pega un enlace por línea (TikTok, YouTube Shorts o YouTube normal)</span>
+            <textarea id="bulk-urls" class="bulk-textarea" rows="6" placeholder="https://www.tiktok.com/@usuario/video/...&#10;https://youtube.com/shorts/...&#10;https://youtu.be/..."></textarea>
+          </label>
+
+          <div class="grid-3">
+            <label class="field">
+              <span>Categoría del lote</span>
+              <select id="bulk-category"></select>
+            </label>
+            <label class="field">
+              <span>Recorte automático</span>
+              <select id="bulk-crop">
+                <option value="square">Cuadrado 1:1</option>
+                <option value="fit">Ajustar completo</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Duración por sticker (seg)</span>
+              <input id="bulk-duration" type="number" min="1.5" max="8" step="0.5" value="4" />
+            </label>
+          </div>
+
+          <div class="grid-3">
+            <label class="field">
+              <span>Modalidad</span>
+              <select id="bulk-tier">
+                <option value="free">Gratis (Free)</option>
+                <option value="vip">De paga (VIP)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Precio USD (si es VIP)</span>
+              <input id="bulk-price-usd" type="number" min="0" step="0.01" value="1.99" disabled />
+            </label>
+            <label class="field">
+              <span>Enlace de pago (si es VIP)</span>
+              <input id="bulk-checkout-url" type="url" placeholder="https://paypal.me/..." disabled />
+            </label>
+          </div>
+
+          <div class="bulk-pack-box">
+            <label class="check-row">
+              <input id="bulk-make-pack" type="checkbox" />
+              <span>Agrupar automáticamente todos los stickers creados en un Pack</span>
+            </label>
+            <div id="bulk-pack-fields" class="grid-3 hidden">
+              <label class="field">
+                <span>Nombre del Pack</span>
+                <input id="bulk-pack-name" type="text" placeholder="Ej: Pack La Familia P. Luche VIP" />
+              </label>
+              <label class="field">
+                <span>Modalidad del Pack</span>
+                <select id="bulk-pack-tier">
+                  <option value="vip">Pack VIP (De paga)</option>
+                  <option value="free">Pack Gratis</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Precio USD del Pack</span>
+                <input id="bulk-pack-price" type="number" min="0" step="0.01" value="3.99" />
+              </label>
+            </div>
+          </div>
+
+          <div class="play-row">
+            <div class="play-btns">
+              <button id="bulk-start-btn" class="upload-pill" type="button">⚡ Procesar y Publicar Todos</button>
+              <button id="bulk-stop-btn" class="btn-danger hidden" type="button">Detener lote</button>
+            </div>
+            <span id="bulk-progress-label" class="muted">Listo para procesar</span>
+          </div>
+
+          <div id="bulk-status" class="status hidden"></div>
+          <div id="bulk-results" class="manage-list"></div>
         </section>
       </div>
 

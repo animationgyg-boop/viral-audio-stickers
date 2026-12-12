@@ -8,6 +8,7 @@ const DEFAULT_CATEGORIES = [
   { id: "viral", label: "Virales" },
   { id: "memes", label: "Memes" },
   { id: "risas", label: "Risas" },
+  { id: "familia-peluche", label: "Familia P. Luche" },
   { id: "anime", label: "Anime" },
   { id: "gaming", label: "Gaming" },
   { id: "futbol", label: "Fútbol" },
@@ -26,7 +27,28 @@ const adminPwdEl = document.getElementById("admin-password");
 const tabs = document.querySelectorAll(".tab");
 const tabDescEl = document.getElementById("tab-desc");
 const creatorView = document.getElementById("creator-view");
+const bulkView = document.getElementById("bulk-view");
 const manageView = document.getElementById("manage-view");
+
+// --- Elementos Carga Masiva ---
+const bulkUrlsEl = document.getElementById("bulk-urls");
+const bulkCategoryEl = document.getElementById("bulk-category");
+const bulkCropEl = document.getElementById("bulk-crop");
+const bulkDurationEl = document.getElementById("bulk-duration");
+const bulkTierEl = document.getElementById("bulk-tier");
+const bulkPriceUsdEl = document.getElementById("bulk-price-usd");
+const bulkCheckoutUrlEl = document.getElementById("bulk-checkout-url");
+const bulkMakePackEl = document.getElementById("bulk-make-pack");
+const bulkPackFieldsEl = document.getElementById("bulk-pack-fields");
+const bulkPackNameEl = document.getElementById("bulk-pack-name");
+const bulkPackTierEl = document.getElementById("bulk-pack-tier");
+const bulkPackPriceEl = document.getElementById("bulk-pack-price");
+const bulkStartBtn = document.getElementById("bulk-start-btn");
+const bulkStopBtn = document.getElementById("bulk-stop-btn");
+const bulkProgressLabelEl = document.getElementById("bulk-progress-label");
+const bulkStatusEl = document.getElementById("bulk-status");
+const bulkResultsEl = document.getElementById("bulk-results");
+let bulkCancelRequested = false;
 
 const step1TitleEl = document.getElementById("step1-title");
 const primaryBtnLabelEl = document.getElementById("primary-btn-label");
@@ -159,6 +181,22 @@ function renderCategories(extraNames = [], selectValue = null) {
     categorySelectEl.appendChild(opt);
   }
   if (map.has(prev)) categorySelectEl.value = prev;
+
+  if (bulkCategoryEl) {
+    const prevBulk = bulkCategoryEl.value || "auto";
+    bulkCategoryEl.innerHTML = "";
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "auto";
+    autoOpt.textContent = "🤖 Automática (Inteligente)";
+    bulkCategoryEl.appendChild(autoOpt);
+    for (const [id, label] of map.entries()) {
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = label;
+      bulkCategoryEl.appendChild(opt);
+    }
+    bulkCategoryEl.value = prevBulk === "auto" || map.has(prevBulk) ? prevBulk : "auto";
+  }
 }
 
 chrome.storage.local.get(["as_admin_cfg", "as_custom_categories"], (res) => {
@@ -339,6 +377,9 @@ const TAB_INFO = {
   manage: {
     desc: "Administra tus stickers subidos (elimina los que no quieras) y arma Packs VIP o Gratis.",
   },
+  bulk: {
+    desc: "Pega múltiples enlaces de TikTok y YouTube: el sistema reconoce el mejor momento, título y categoría, crea cada sticker con audio y los publica en lote.",
+  },
 };
 
 tabs.forEach((btn) => {
@@ -349,14 +390,21 @@ tabs.forEach((btn) => {
     const info = TAB_INFO[activeTab];
     tabDescEl.textContent = info.desc;
 
+    creatorView.classList.add("hidden");
+    bulkView.classList.add("hidden");
+    manageView.classList.add("hidden");
+
     if (activeTab === "manage") {
-      creatorView.classList.add("hidden");
       manageView.classList.remove("hidden");
       loadManageData();
       return;
     }
 
-    manageView.classList.add("hidden");
+    if (activeTab === "bulk") {
+      bulkView.classList.remove("hidden");
+      return;
+    }
+
     creatorView.classList.remove("hidden");
     step1TitleEl.textContent = info.step1;
     primaryBtnLabelEl.textContent = info.btn;
@@ -1601,4 +1649,143 @@ createPackBtn.addEventListener("click", async () => {
   } finally {
     createPackBtn.disabled = false;
   }
+});
+
+// --- Lógica Carga Masiva (TikTok / YouTube) ---
+bulkTierEl.addEventListener("change", () => {
+  const vip = bulkTierEl.value === "vip";
+  bulkPriceUsdEl.disabled = !vip;
+  bulkCheckoutUrlEl.disabled = !vip;
+});
+
+bulkMakePackEl.addEventListener("change", () => {
+  bulkPackFieldsEl.classList.toggle("hidden", !bulkMakePackEl.checked);
+});
+
+bulkPackTierEl.addEventListener("change", () => {
+  bulkPackPriceEl.disabled = bulkPackTierEl.value !== "vip";
+});
+
+bulkStopBtn.addEventListener("click", () => {
+  bulkCancelRequested = true;
+  bulkStopBtn.disabled = true;
+});
+
+function setBulkStatus(msg, isError = false) {
+  bulkStatusEl.textContent = msg;
+  bulkStatusEl.classList.remove("hidden", "error");
+  if (isError) bulkStatusEl.classList.add("error");
+}
+
+bulkStartBtn.addEventListener("click", async () => {
+  const urls = (bulkUrlsEl.value || "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => /^https?:\/\//i.test(s));
+
+  if (urls.length === 0) {
+    setBulkStatus("Pega al menos un enlace válido de TikTok o YouTube (uno por línea).", true);
+    return;
+  }
+
+  bulkCancelRequested = false;
+  bulkStartBtn.disabled = true;
+  bulkStopBtn.classList.remove("hidden");
+  bulkStopBtn.disabled = false;
+  bulkResultsEl.innerHTML = "";
+  setBulkStatus(`Procesando lote de ${urls.length} enlace(s)...`);
+
+  const createdStickers = [];
+  const isPremium = bulkTierEl.value === "vip";
+  const priceCents = isPremium ? Math.round((Number(bulkPriceUsdEl.value) || 0) * 100) : 0;
+  const checkoutUrl = (bulkCheckoutUrlEl.value || "").trim();
+  const category = bulkCategoryEl.value || "auto";
+  const crop = bulkCropEl.value === "fit" ? "fit" : "square";
+  const duration = Math.min(8, Math.max(1.5, Number(bulkDurationEl.value) || 4));
+
+  for (let i = 0; i < urls.length; i++) {
+    if (bulkCancelRequested) break;
+    const url = urls[i];
+    bulkProgressLabelEl.textContent = `${i + 1} / ${urls.length}`;
+
+    const row = document.createElement("div");
+    row.className = "manage-row";
+    row.innerHTML = `<div class="manage-left"><div><div class="manage-title">⏳ Analizando y creando sticker...</div><div class="manage-sub">${url}</div></div></div>`;
+    bulkResultsEl.appendChild(row);
+
+    try {
+      const { res, base } = await youtubeFetch("/api/admin/import-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url,
+          category,
+          is_premium: isPremium,
+          price_cents: priceCents,
+          checkout_url: checkoutUrl,
+          crop,
+          duration,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Error HTTP ${res.status}`);
+
+      createdStickers.push(data.sticker);
+      const fullUrl = `${base}${data.pageUrl}`;
+      row.innerHTML = `
+        <div class="manage-left">
+          <img src="https://lxnxttzqgtmawkmfhdzj.supabase.co/storage/v1/object/public/stickers-media/${data.sticker.thumb_path}" alt="" />
+          <div>
+            <div class="manage-title">✅ ${data.sticker.title}</div>
+            <div class="manage-sub">${data.platform.toUpperCase()} · ${data.sticker.category} · ${data.detectedMoment?.label || ""} · <a href="${fullUrl}" target="_blank" style="color:#00a884">ver</a></div>
+          </div>
+        </div>
+      `;
+    } catch (err) {
+      row.innerHTML = `
+        <div class="manage-left">
+          <div>
+            <div class="manage-title" style="color:#fecdd3">❌ Falló este enlace</div>
+            <div class="manage-sub">${url} — ${err && err.message ? err.message : String(err)}</div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  if (bulkMakePackEl.checked && createdStickers.length > 0) {
+    const packName = (bulkPackNameEl.value || "").trim() || `Pack Viral (${createdStickers.length})`;
+    const packVip = bulkPackTierEl.value === "vip";
+    const packPrice = packVip ? Math.round((Number(bulkPackPriceEl.value) || 0) * 100) : 0;
+    try {
+      const pkRes = await adminFetch("/api/admin/packs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: packName,
+          description: `${createdStickers.length} stickers con audio importados`,
+          is_premium: packVip,
+          price_cents: packPrice,
+          sticker_ids: createdStickers.map((s) => s.id),
+        }),
+      });
+      if (pkRes.ok) {
+        setBulkStatus(`¡Lote terminado! ${createdStickers.length} sticker(s) publicados y agrupados en el pack "${packName}".`);
+      } else {
+        setBulkStatus(`Se crearon ${createdStickers.length} sticker(s), pero falló crear el pack.`);
+      }
+    } catch {
+      setBulkStatus(`Se crearon ${createdStickers.length} sticker(s), pero no se pudo crear el pack.`);
+    }
+  } else {
+    setBulkStatus(
+      bulkCancelRequested
+        ? `Lote detenido. Se publicaron ${createdStickers.length} de ${urls.length}.`
+        : `¡Lote completado! ${createdStickers.length} de ${urls.length} sticker(s) publicados.`
+    );
+  }
+
+  bulkStartBtn.disabled = false;
+  bulkStopBtn.classList.add("hidden");
+  bulkProgressLabelEl.textContent = "Finalizado";
 });

@@ -14,20 +14,42 @@ export interface YoutubeHeatmapPoint {
   value: number;
 }
 
-export function isValidYoutubeUrl(rawUrl: string): boolean {
+export type MediaPlatform = "youtube" | "tiktok";
+
+export function detectPlatform(rawUrl: string): MediaPlatform | null {
   try {
     const u = new URL(rawUrl.trim());
     const host = u.hostname.toLowerCase();
-    return (
+    if (
       host === "youtu.be" ||
       host === "youtube.com" ||
       host === "www.youtube.com" ||
       host === "m.youtube.com" ||
       host === "music.youtube.com"
-    );
+    ) {
+      return "youtube";
+    }
+    if (
+      host === "tiktok.com" ||
+      host === "www.tiktok.com" ||
+      host === "vm.tiktok.com" ||
+      host === "vt.tiktok.com" ||
+      host === "m.tiktok.com"
+    ) {
+      return "tiktok";
+    }
+    return null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isValidYoutubeUrl(rawUrl: string): boolean {
+  return detectPlatform(rawUrl) === "youtube";
+}
+
+export function isSupportedMediaUrl(rawUrl: string): boolean {
+  return detectPlatform(rawUrl) !== null;
 }
 
 export function parseYoutubeTimestamp(rawUrl: string): number | null {
@@ -50,17 +72,33 @@ export function parseYoutubeTimestamp(rawUrl: string): number | null {
 
 export function cleanStickerTitle(rawTitle: string): string {
   return (
-    String(rawTitle || "Sticker YouTube")
-      .replace(/#shorts?/gi, "")
+    String(rawTitle || "Sticker Viral")
+      .replace(/#(shorts?|fyp|parati|foryou|foryoupage|viral|tiktok|humor|memes?)\b/gi, "")
       .replace(/\[(official|hd|4k|lyric|audio|video|subtitulado|español).*?\]/gi, "")
       .replace(/\((official|hd|4k|lyric|audio|video|subtitulado|español).*?\)/gi, "")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 80) || "Sticker YouTube"
+      .slice(0, 80) || "Sticker Viral"
   );
 }
 
 const CATEGORY_KEYWORDS: Array<{ category: string; words: string[] }> = [
+  {
+    category: "familia-peluche",
+    words: [
+      "peluche",
+      "p.luche",
+      "p luche",
+      "ludovico",
+      "federica",
+      "bibi",
+      "excelsa",
+      "junior",
+      "ludoviquito",
+      "ciudad peluche",
+      "derbez",
+    ],
+  },
   {
     category: "risas",
     words: ["risa", "risas", "laugh", "carcajada", "cague", "chiste", "broma", "gracioso", "comedia", "comedy", "jajaja", "lmao"],
@@ -75,7 +113,7 @@ const CATEGORY_KEYWORDS: Array<{ category: string; words: string[] }> = [
   },
   {
     category: "futbol",
-    words: ["futbol", "fútbol", "gol", "messi", "ronaldo", "cristiano", "fifa", "champions", "soccer", "copa", "penal", "relato"],
+    words: ["futbol", "fútbol", "gol", "messi", "ronaldo", "cristiano", "fifa", "champions", "soccer", "copa", "penal", "relato", "liga mx"],
   },
   {
     category: "musica",
@@ -127,7 +165,12 @@ export function classifyStickerMetadata(meta: {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "")
     )
-    .filter((t) => t.length >= 2 && t.length <= 18 && t !== "shorts" && t !== "youtube");
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        t.length <= 18 &&
+        !["shorts", "youtube", "tiktok", "fyp", "parati", "foryou"].includes(t)
+    );
 
   const uniqueTags = Array.from(new Set([bestCat, "viral", ...cleanedTags])).slice(0, 5);
   return { suggestedCategory: bestCat, suggestedTags: uniqueTags };
@@ -168,7 +211,6 @@ export function detectAudioEnergyMoments(
 ): SmartMoment[] {
   if (clipDuration <= 0) return [];
   try {
-    // Escanea el RMS cada 0.5s con ffmpeg astats para hallar los picos sonoros (risas/gritos/remates)
     const stderr = execFileSync(
       "ffmpeg",
       [

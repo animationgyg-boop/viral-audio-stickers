@@ -766,6 +766,28 @@ button:disabled {
   color: #06281f;
 }
 
+.bulk-textarea {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid #2a3942;
+  background: #0b141a;
+  color: #fff;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+}
+
+.bulk-pack-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #202c33;
+  background: #0b141a;
+}
+
 .hidden {
   display: none !important;
 }

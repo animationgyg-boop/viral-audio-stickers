@@ -38,6 +38,7 @@ yarn-error.log*
 /.venv/
 /tmp-youtube/
 /youtube-cookies.txt
+/tiktok-cookies.txt
 
 # typescript
 *.tsbuildinfo
